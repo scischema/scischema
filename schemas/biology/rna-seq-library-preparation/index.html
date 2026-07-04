@@ -36,7 +36,8 @@
 
       <p class="schema-meta">
         Domain: Biology &amp; Biotechnology<br>
-        Schema: Bulk RNA-seq Library Preparation and Sequencing Process
+        Schema: Bulk RNA-seq Library Preparation and Sequencing Process<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
@@ -65,55 +66,55 @@
           <tr>
             <td>sample</td>
             <td>Object</td>
-            <td>Biological sample identity and source information.</td>
+            <td>Biological sample identity and source information, separated from extraction and QC as an independent workflow stage.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>rna_extraction</td>
             <td>Object</td>
-            <td>RNA isolation methodology. Quality assessment handled exclusively in quality_control block.</td>
+            <td>RNA isolation methodology and associated parameters. Post-extraction quality assessment is handled exclusively in the quality_control block to avoid duplication.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>rna_input</td>
             <td>Object</td>
-            <td>RNA input quantity for library preparation — separated from extraction as an independent workflow stage.</td>
+            <td>RNA input quantity used for library preparation — documented as a separate workflow stage from extraction to capture the specific amount committed to library construction, which may differ from total yield.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>quality_control</td>
             <td>Object</td>
-            <td>Comprehensive QC metrics spanning post-extraction RNA assessment and post-library-prep library assessment. Both sub-blocks required.</td>
+            <td>Comprehensive two-stage quality control block covering post-extraction RNA integrity assessment and post-library-preparation library quality assessment. Both sub-blocks are required to fully document sample suitability for sequencing.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>library_preparation</td>
             <td>Object</td>
-            <td>Complete library construction workflow. Transcript enrichment nested here as an intrinsic construction step.</td>
+            <td>Complete library construction workflow from transcript enrichment through PCR amplification. Transcript enrichment is nested here as an intrinsic construction step rather than a standalone block.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>sequencing</td>
             <td>Object</td>
-            <td></td>
+            <td>Sequencing instrument configuration, run parameters, and metadata documenting the technical specifications of the sequencing experiment.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>primary_data_processing</td>
             <td>Object</td>
-            <td>Computational analysis workflow. All required fields mandatory for FAIR reproducibility.</td>
+            <td>Computational analysis pipeline applied to raw sequencing data to produce gene-level expression estimates. All required fields are mandatory for FAIR computational reproducibility.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>experimental_design</td>
             <td>Object</td>
-            <td></td>
+            <td>Study-level experimental design parameters critical for statistical analysis model specification, batch effect correction, and accurate result interpretation.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>metadata</td>
             <td>Object</td>
-            <td>Study-level metadata for FAIR compliance and public repository submission.</td>
+            <td>Study-level metadata required for FAIR data compliance, public repository submission, and long-term data provenance tracking.</td>
             <td>Yes</td>
           </tr>
         </tbody>
@@ -134,8 +135,12 @@
             <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/biology/rna-seq-library-preparation/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/biology/rna-seq-library-preparation/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
       </div>

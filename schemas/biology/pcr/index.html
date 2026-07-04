@@ -22,49 +22,37 @@
       <a href="https://github.com/scischema">GitHub</a>
     </nav>
   </header>
-  
+
   <main class="schema-page">
     <p class="schema-breadcrumb">
       <a href="/schemas/">Schemas</a> ›
-      Biology & Biotechnology ›
-      PCR
+      Biology &amp; Biotechnology ›
+      Polymerase Chain Reaction (PCR)
     </p>
-  
+
     <section class="schema-hero">
       <h1>Polymerase Chain Reaction (PCR)</h1>
       <p class="schema-subtitle">A SciSchema.org Process Schema</p>
-  
+
       <p class="schema-meta">
-        Domain: Biology & Biotechnology<br>
-        Schema: PCR Master Schema
-      </p>
-  
-      <p class="schema-description">
-        The Polymerase Chain Reaction (PCR) is a laboratory technique used to make
-        millions of copies of a specific DNA segment. Starting from a very small
-        amount of DNA, PCR repeatedly heats and cools the sample so that the target
-        DNA is copied over and over again. This makes it possible to detect,
-        analyze, or sequence DNA that would otherwise be too scarce to study.
+        Domain: Biology &amp; Biotechnology<br>
+        Schema: Polymerase Chain Reaction (PCR) Process Schema<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
-        PCR is commonly used in medical diagnostics, forensic analysis, genetic
-        research, and environmental monitoring.
+        The Polymerase Chain Reaction (PCR) is a laboratory technique used to make millions of copies of a specific DNA segment.
       </p>
     </section>
 
     <section class="schema-section">
-      <h2>Properties from PCR</h2>
+      <h2>Properties from Polymerase Chain Reaction (PCR)</h2>
 
       <p class="schema-description">
-        The table below lists the top-level properties of the PCR master schema.
-        Each property may contain more detailed nested fields. For example,
-        reaction_components includes template DNA, primers, DNA polymerase, dNTPs,
-        buffer system, probes, controls, and carryover-prevention details.
-        thermal_cycling_conditions includes denaturation, annealing, extension,
-        cycle number, ramp rate, melting curve analysis, and ddPCR-specific settings.
+        The table below lists the top-level properties of this master schema.
+        Each property may contain more detailed nested fields in the JSON Schema representation.
       </p>
-      
+
       <table class="schema-table">
         <thead>
           <tr>
@@ -74,7 +62,7 @@
             <th>Required</th>
           </tr>
         </thead>
-        <tbody>        
+        <tbody>
           <tr>
             <td>experiment_metadata</td>
             <td>Object</td>
@@ -96,10 +84,7 @@
           <tr>
             <td>thermal_cycling_conditions</td>
             <td>Object</td>
-            <td>
-              Full thermal cycling protocol including initial denaturation,
-              amplification cycles, final extension, and optional hold.
-            </td>
+            <td>Full thermal cycling protocol including initial denaturation, amplification cycles, final extension, and optional hold.</td>
             <td>Yes</td>
           </tr>
           <tr>
@@ -115,10 +100,28 @@
             <td>Yes</td>
           </tr>
           <tr>
+            <td>restriction_analysis</td>
+            <td>Object</td>
+            <td>Post-PCR restriction enzyme digestion for allele discrimination (e.g., PCR-OR).</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>efficiency_metrics</td>
+            <td>Object</td>
+            <td>Amplification efficiency and yield metrics.</td>
+            <td>No</td>
+          </tr>
+          <tr>
             <td>reaction_volume</td>
             <td>Number</td>
             <td>Total PCR reaction volume in µL.</td>
             <td>Yes</td>
+          </tr>
+          <tr>
+            <td>experimental_parameters</td>
+            <td>Object</td>
+            <td>Additional experimental conditions and observations.</td>
+            <td>No</td>
           </tr>
           <tr>
             <td>controls</td>
@@ -128,27 +131,31 @@
           </tr>
         </tbody>
       </table>
-    
+
       <div class="schema-download">
         <h2>Machine-readable schema representations</h2>
-      
+
         <p>
-          The PCR schema is available in two machine-readable representations:
+          This schema is available in two machine-readable representations:
           as an ORKG template, which can be exported as SHACL, and as a JSON Schema
           document for download and reuse.
         </p>
-      
+
         <ul>
           <li>
-            <a href="PASTE_ORKG_TEMPLATE_LINK_HERE">View PCR template in ORKG</a>
+            <a href="https://orkg.org/templates/R1640868">View template in ORKG</a>
             <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/biology/pcr/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/biology/pcr/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
-      </div>   
+      </div>
     </section>
   </main>
 

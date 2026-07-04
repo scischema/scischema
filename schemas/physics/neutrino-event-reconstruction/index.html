@@ -36,7 +36,8 @@
 
       <p class="schema-meta">
         Domain: Physics<br>
-        Schema: Neutrino Event Reconstruction Master Schema
+        Schema: Neutrino Event Reconstruction Process Schema<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
@@ -65,43 +66,43 @@
           <tr>
             <td>detector_geometry</td>
             <td>Object</td>
-            <td>Physical configuration of the detector.</td>
+            <td>Physical properties and configuration of the detector.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>input_data_and_detector_models</td>
             <td>Object</td>
-            <td></td>
+            <td>Input data formats and detector models used in the reconstruction process.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>reconstruction_algorithms</td>
             <td>Object</td>
-            <td></td>
+            <td>Algorithms used to reconstruct neutrino events.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>calibration_strategy</td>
             <td>Object</td>
-            <td></td>
+            <td>Systematic deployment of radioactive sources and use of naturally-occurring signals to characterise detector response.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>machine_learning_configuration</td>
             <td>Object</td>
-            <td></td>
+            <td>Machine learning configurations used in reconstruction.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>performance_validation</td>
             <td>Object</td>
-            <td></td>
+            <td>Validation of reconstruction performance, with systematic uncertainties and IBD-specific metrics.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>trigger_and_event_selection</td>
             <td>Object</td>
-            <td></td>
+            <td>Criteria for triggering and selecting events for reconstruction, including CNN-based selection.</td>
             <td>Yes</td>
           </tr>
         </tbody>
@@ -122,8 +123,12 @@
             <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/physics/neutrino-event-reconstruction/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/physics/neutrino-event-reconstruction/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
       </div>

@@ -1,8 +1,31 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Electrical Cell Stimulation Process Schema (own)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scischema.org/schemas/biology/electrical-cell-stimulation/1.0.0/master-schema.json",
+  "version": "1.0.0",
+  "title": "Electrical Cell Stimulation Process Schema",
   "description": "Schema representing key parameters for electrical cell stimulation experiments in tissue engineering and regenerative medicine.",
   "type": "object",
+  "$defs": {
+    "QuantityValue": {
+      "type": "object",
+      "description": "A reported quantity with value and unit.",
+      "properties": {
+        "value": {
+          "type": "number",
+          "description": "Numerical value of the quantity."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Measurement unit associated with the value."
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "unevaluatedProperties": false
+    }
+  },
   "properties": {
     "experiment_metadata": {
       "type": "object",
@@ -80,7 +103,7 @@
               "description": "Anatomical site from which tissue was harvested (e.g., abdominal, gluteal)."
             }
           },
-          "additionalProperties": false
+          "unevaluatedProperties": false
         },
         "medium": {
           "type": "object",
@@ -129,31 +152,22 @@
           "required": [
             "base_medium"
           ],
-          "additionalProperties": false
+          "unevaluatedProperties": false
         },
         "seeding_density": {
-          "type": "object",
+          "$ref": "#/$defs/QuantityValue",
           "description": "Initial cell density at time of plating (critical for confluency and stimulation response).",
           "properties": {
-            "seeding_density_value": {
-              "type": "number",
-              "description": "Numerical value of cell density.",
+            "value": {
               "minimum": 0
             },
-            "seeding_density_unit": {
-              "type": "string",
-              "description": "Unit of measurement (must be cells/cm² for adherent cultures or cells/mL for suspension cultures).",
+            "unit": {
               "enum": [
                 "cells/cm^2",
                 "cells/mL"
               ]
             }
-          },
-          "required": [
-            "seeding_density_value",
-            "seeding_density_unit"
-          ],
-          "additionalProperties": false
+          }
         },
         "cell_plating": {
           "type": "object",
@@ -168,28 +182,20 @@
               "description": "Type of surface coating or substrate used (e.g., 'Titanium', 'Poly-L-lysine')."
             },
             "adhesion_time": {
-              "type": "object",
+              "$ref": "#/$defs/QuantityValue",
               "description": "Time allowed for cells to adhere to the surface.",
               "properties": {
-                "adhesion_time_value": {
-                  "type": "number",
-                  "minimum": 0,
-                  "description": "Adhesion time."
+                "value": {
+                  "minimum": 0
                 },
-                "adhesion_time_unit": {
-                  "type": "string",
-                  "description": "Unit of time measurement (seconds, minutes, or hours).",
+                "unit": {
                   "enum": [
                     "s",
                     "min",
                     "h"
                   ]
                 }
-              },
-              "required": [
-                "adhesion_time_value",
-                "adhesion_time_unit"
-              ]
+              }
             }
           }
         },
@@ -209,6 +215,7 @@
           "properties": {
             "gas_phase_composition": {
               "type": "array",
+              "description": "Composition of gases in the incubator atmosphere, including gas type and concentration.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -230,16 +237,19 @@
               }
             },
             "temperature": {
-              "type": "number",
-              "description": "Temperaure in °C.",
-              "unit": "°C"
+              "$ref": "#/$defs/QuantityValue",
+              "description": "Temperature in °C.",
+              "properties": {
+                "unit": {
+                  "const": "°C"
+                }
+              }
             },
             "humidity": {
               "type": "number",
               "minimum": 0,
               "maximum": 100,
-              "description": "Relative humidity in percent.",
-              "unit": "%"
+              "description": "Relative humidity in percent."
             }
           }
         }
@@ -249,7 +259,7 @@
         "medium",
         "seeding_density"
       ],
-      "additionalProperties": false
+      "unevaluatedProperties": false
     },
     "electrical_stimulation": {
       "type": "object",
@@ -278,12 +288,22 @@
               ]
             },
             "surface_roughness": {
-              "type": "number",
-              "description": "Surface roughness of the electrode in micrometers (μm)."
+              "$ref": "#/$defs/QuantityValue",
+              "description": "Surface roughness of the electrode in micrometers (μm).",
+              "properties": {
+                "unit": {
+                  "const": "μm"
+                }
+              }
             },
             "electrode_spacing": {
-              "type": "number",
-              "description": "Distance between the electrodes in millimeters (mm)."
+              "$ref": "#/$defs/QuantityValue",
+              "description": "Distance between the electrodes in millimeters (mm).",
+              "properties": {
+                "unit": {
+                  "const": "mm"
+                }
+              }
             },
             "electrode_configuration": {
               "type": "string",
@@ -316,10 +336,16 @@
               ]
             },
             "frequency": {
-              "type": "number",
+              "$ref": "#/$defs/QuantityValue",
               "description": "Stimulation frequency in hertz (Hz). Must be >0 for AC stimulation, 0 for DC stimulation.",
-              "minimum": 0,
-              "unit": "Hz"
+              "properties": {
+                "value": {
+                  "minimum": 0
+                },
+                "unit": {
+                  "const": "Hz"
+                }
+              }
             },
             "waveform": {
               "type": "string",
@@ -371,54 +397,36 @@
                       "minimum": 0
                     },
                     "cycle_duration": {
-                      "type": "object",
+                      "$ref": "#/$defs/QuantityValue",
                       "description": "Duration of each stimulation cycle.",
                       "properties": {
-                        "cycle_duration_value": {
-                          "type": "number",
-                          "description": "Numerical duration value.",
+                        "value": {
                           "minimum": 0
                         },
-                        "cycle_duration_unit": {
-                          "type": "string",
-                          "description": "Time unit (seonds, minutes, or hours).",
+                        "unit": {
                           "enum": [
                             "s",
                             "min",
                             "h"
                           ]
                         }
-                      },
-                      "required": [
-                        "cycle_duration_value",
-                        "cycle_duration_unit"
-                      ],
-                      "additionalProperties": false
+                      }
                     },
                     "interval_between_cycles": {
-                      "type": "object",
+                      "$ref": "#/$defs/QuantityValue",
                       "description": "Time interval between stimulation cycles.",
                       "properties": {
-                        "time_between_cycles_value": {
-                          "type": "number",
-                          "description": "Numerical interval value.",
+                        "value": {
                           "minimum": 0
                         },
-                        "time_between_cycles_unit": {
-                          "type": "string",
-                          "description": "Time unit (seconds, minutes, or hours).",
+                        "unit": {
                           "enum": [
                             "s",
                             "min",
                             "h"
                           ]
                         }
-                      },
-                      "required": [
-                        "time_between_cycles_value",
-                        "time_between_cycles_unit"
-                      ],
-                      "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -426,21 +434,22 @@
                     "cycle_duration",
                     "interval_between_cycles"
                   ],
-                  "additionalProperties": false
+                  "unevaluatedProperties": false
                 }
               },
               "required": [
                 "total_duration_value",
                 "total_duration_unit"
               ],
-              "additionalProperties": false
+              "unevaluatedProperties": false
             },
             "applied_signal_strength": {
               "type": "object",
-              "description": "Applied electrical singal strength.",
+              "description": "Applied electrical signal strength.",
               "properties": {
                 "applied_signal": {
                   "type": "string",
+                  "description": "Type of electrical signal applied during stimulation, such as voltage or current.",
                   "enum": [
                     "Voltage",
                     "Current"
@@ -448,11 +457,12 @@
                 },
                 "applied_signal_value": {
                   "type": "number",
-                  "description": "Numerical duration value.",
+                  "description": "Numerical value for the applied electrical signal.",
                   "minimum": 0
                 },
                 "applied_signal_unit": {
                   "type": "string",
+                  "description": "Unit of the applied electrical signal, such as V or A.",
                   "default": "V"
                 },
                 "resulting_current_density_value": {
@@ -462,6 +472,7 @@
                 },
                 "resulting_current_density_unit": {
                   "type": "string",
+                  "description": "Unit of the resulting current density, such as mA/cm².",
                   "default": "mA/cm^2"
                 }
               },
@@ -511,7 +522,7 @@
                   }
                 }
               ],
-              "additionalProperties": false
+              "unevaluatedProperties": false
             }
           },
           "allOf": [
@@ -539,7 +550,7 @@
             "electrical_stimulation_duration",
             "applied_signal_strength"
           ],
-          "additionalProperties": false
+          "unevaluatedProperties": false
         },
         "field_strength": {
           "type": "object",
@@ -625,14 +636,14 @@
             "simulation_method",
             "validation_method"
           ],
-          "additionalProperties": false
+          "unevaluatedProperties": false
         }
       },
       "required": [
         "stimulation_chamber",
         "stimulation_parameters"
       ],
-      "additionalProperties": false
+      "unevaluatedProperties": false
     },
     "experimental_procedure": {
       "type": "array",
@@ -670,7 +681,7 @@
         "required": [
           "action"
         ],
-        "additionalProperties": false
+        "unevaluatedProperties": false
       }
     },
     "experimental_analysis": {
@@ -679,6 +690,7 @@
       "properties": {
         "alkaline_phosphatase": {
           "type": "object",
+          "description": "Analysis of alkaline phosphatase (ALP) activity, including method, time points, group values, and unit.",
           "properties": {
             "alkaline_phosphatase_method": {
               "type": "string",
@@ -725,6 +737,7 @@
         },
         "apoptosis_assessment": {
           "type": "object",
+          "description": "Assessment of apoptosis after electrical stimulation, including method, time points, and group values.",
           "properties": {
             "apoptosis_analysis_method": {
               "type": "string",
@@ -767,6 +780,7 @@
         },
         "calcium_ion_signaling": {
           "type": "object",
+          "description": "Analysis of intracellular calcium ion signaling.",
           "properties": {
             "calcium_ion_signaling_method": {
               "type": "string",
@@ -809,6 +823,7 @@
         },
         "calcium_deposition": {
           "type": "object",
+          "description": "Analysis of calcium deposition or mineralization, including method, time points, group values, and unit.",
           "properties": {
             "calcium_deposition_method": {
               "type": "string",
@@ -855,6 +870,7 @@
         },
         "cell_cycle_analysis": {
           "type": "object",
+          "description": "Analysis of cell-cycle distribution, including method, time points, group values, and phase-related results.",
           "properties": {
             "method": {
               "type": "string",
@@ -1068,7 +1084,7 @@
               }
             }
           },
-          "additionalProperties": false
+          "unevaluatedProperties": false
         },
         "nuclei_aspect_ratio": {
           "type": "object",
@@ -1137,6 +1153,7 @@
         },
         "proliferation": {
           "type": "object",
+          "description": "Cell proliferation data at different time points.",
           "properties": {
             "cell_number_results": {
               "type": "array",
@@ -1208,6 +1225,7 @@
         },
         "reactive_oxygen_species": {
           "type": "object",
+          "description": "Analysis of reactive oxygen species (ROS) production.",
           "properties": {
             "ROS_method": {
               "type": "string",
@@ -1355,7 +1373,7 @@
         }
       },
       "required": [],
-      "additionalProperties": false
+      "unevaluatedProperties": false
     }
   },
   "required": [
@@ -1364,5 +1382,5 @@
     "experimental_procedure",
     "experimental_analysis"
   ],
-  "additionalProperties": false
+  "unevaluatedProperties": false
 }

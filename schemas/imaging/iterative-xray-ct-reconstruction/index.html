@@ -36,7 +36,8 @@
 
       <p class="schema-meta">
         Domain: Imaging &amp; Measurement<br>
-        Schema: Iterative X-ray CT Reconstruction (ART/SIRT + MBIR Family) Master Schema
+        Schema: Iterative X-ray CT Reconstruction (ART/SIRT + MBIR Family) Master Schema<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
@@ -65,79 +66,79 @@
           <tr>
             <td>metadata</td>
             <td>Object</td>
-            <td></td>
+            <td>General identifying information about the reconstruction study, schema version, modality, and reconstruction method family.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>acquisition</td>
             <td>Object</td>
-            <td></td>
+            <td>Acquisition configuration describing scan geometry, X-ray spectrum, projection sampling, and dose-related constraints.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>physics_model</td>
             <td>Object</td>
-            <td></td>
+            <td>Physical forward model used to represent X-ray transport, attenuation, system response, scatter, and correction effects.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>statistical_model</td>
             <td>Object</td>
-            <td></td>
+            <td>Statistical assumptions used to describe measurement noise and the data likelihood in the reconstruction objective.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>preprocessing</td>
             <td>Object</td>
-            <td></td>
+            <td>Corrections and transformations applied to raw projection data before iterative reconstruction.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>initialization</td>
             <td>Object</td>
-            <td></td>
+            <td>Initial image, volume, or prior information used to start the iterative reconstruction algorithm.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>objective_function</td>
             <td>Object</td>
-            <td></td>
+            <td>Optimization objective defining the data fidelity, regularization, and constraints minimized or maximized during reconstruction.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>regularization</td>
             <td>Object</td>
-            <td></td>
+            <td>Regularization strategy and associated parameters used to stabilize reconstruction and encode prior assumptions.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>solver</td>
             <td>Object</td>
-            <td></td>
+            <td>Numerical optimization or iterative update procedure used to solve the reconstruction problem.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>dynamic_reconstruction</td>
             <td>Object</td>
-            <td></td>
+            <td>Settings for reconstruction of time-varying objects or scans affected by motion.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>postprocessing</td>
             <td>Object</td>
-            <td></td>
+            <td>Image processing operations applied after reconstruction to improve, analyze, or prepare the reconstructed image volume.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>evaluation_metrics</td>
             <td>Object</td>
-            <td></td>
+            <td>Quantitative metrics used to evaluate reconstruction accuracy, image quality, contrast, resolution, and artifacts.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>reconstruction_output</td>
             <td>Object</td>
-            <td></td>
+            <td>Final reconstruction products and metadata describing the generated image volume and uncertainty outputs.</td>
             <td>Yes</td>
           </tr>
         </tbody>
@@ -154,11 +155,16 @@
 
         <ul>
           <li>
-            <span>ORKG template / SHACL representation — forthcoming</span>
+            <a href="https://orkg.org/templates/R1899000">View template in ORKG</a>
+            <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/imaging/iterative-xray-ct-reconstruction/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/imaging/iterative-xray-ct-reconstruction/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
       </div>

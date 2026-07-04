@@ -13,7 +13,7 @@ SOURCE_DIR = SCRIPT_DIR / "schema-json"
 METADATA_FILE = SCRIPT_DIR / "schema-metadata.csv"
 TARGET_DIR = WEBSITE_ROOT / "schemas"
 
-SKIP_EXISTING = True
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
 
 
 def slugify(text: str) -> str:
@@ -55,6 +55,55 @@ def load_metadata() -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def validate_version(version: str) -> str:
+    """Return a safe semantic version suitable for use as a directory name."""
+    version = version.strip()
+    if not VERSION_RE.fullmatch(version):
+        raise ValueError(
+            f"Invalid version {version!r}; expected SemVer such as 1.0.0 or 1.1.0-rc.1"
+        )
+    return version
+
+
+def version_sort_key(version: str) -> tuple[int, int, int, str]:
+    core, _, prerelease = version.partition("-")
+    major, minor, patch = (int(part) for part in core.split("."))
+    return major, minor, patch, prerelease
+
+
+def published_versions(out_dir: Path) -> list[str]:
+    """Return immutable versions already present for a schema, newest first."""
+    versions = [
+        path.name
+        for path in out_dir.iterdir()
+        if path.is_dir()
+        and VERSION_RE.fullmatch(path.name)
+        and (path / "master-schema.json").is_file()
+    ]
+    return sorted(versions, key=version_sort_key, reverse=True)
+
+
+def schema_download_html(
+    domain_slug: str,
+    slug: str,
+    current_version: str,
+    versions: list[str],
+) -> str:
+    base_url = f"/schemas/{domain_slug}/{slug}"
+    rows = [f'''          <li>
+            <a href="{escape(base_url)}/master-schema.json">Latest version ({escape(current_version)})</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>''']
+    rows.extend(
+        f'''          <li>
+            <a href="{escape(base_url)}/{escape(version)}/master-schema.json">Version {escape(version)}</a>
+            <span> &mdash; immutable JSON Schema release</span>
+          </li>'''
+        for version in versions
+    )
+    return "\n".join(rows)
+
+
 def orkg_html(orkg_url: str) -> str:
     if orkg_url.strip():
         return f"""          <li>
@@ -93,7 +142,18 @@ def update_existing_orkg_link(index_path: Path, orkg_url: str) -> None:
         print(f"WARNING: Could not find ORKG block to update: {index_path}")
 
 
-def generate_html(process_name, domain_name, schema_title, description, rows, orkg_url):
+def generate_html(
+    process_name,
+    domain_name,
+    domain_slug,
+    slug,
+    version,
+    versions,
+    schema_title,
+    description,
+    rows,
+    orkg_url,
+):
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -132,7 +192,8 @@ def generate_html(process_name, domain_name, schema_title, description, rows, or
 
       <p class="schema-meta">
         Domain: {escape(domain_name)}<br>
-        Schema: {escape(schema_title)}
+        Schema: {escape(schema_title)}<br>
+        Current version: {escape(version)}
       </p>
 
       <p class="schema-description">
@@ -173,10 +234,7 @@ def generate_html(process_name, domain_name, schema_title, description, rows, or
 
         <ul>
 {orkg_html(orkg_url)}
-          <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
-          </li>
+{schema_download_html(domain_slug, slug, version, versions)}
         </ul>
       </div>
     </section>
@@ -309,6 +367,7 @@ def main() -> None:
         domain_slug = item["domain_slug"].strip()
         domain_name = item["domain_name"].strip()
         slug = item["slug"].strip() or slugify(process_name)
+        version = validate_version(item.get("version", ""))
         description = item["description"].strip()
         orkg_url = item.get("orkg_url", "").strip()
 
@@ -321,11 +380,6 @@ def main() -> None:
         index_path = out_dir / "index.html"
         json_path = out_dir / "master-schema.json"
 
-        if SKIP_EXISTING and index_path.exists():
-            print(f"ORKG URL for {process_name}: {orkg_url}")
-            update_existing_orkg_link(index_path, orkg_url)
-            print(f"SKIPPED existing page generation: {index_path}")
-            continue
 
         try:
             with source_json.open("r", encoding="utf-8") as f:
@@ -335,12 +389,54 @@ def main() -> None:
             print(f"Reason: {e}")
             continue
 
+        schema_version = str(schema.get("version", "")).strip()
+        expected_id = (
+            f"https://scischema.org/schemas/{domain_slug}/{slug}/"
+            f"{version}/master-schema.json"
+        )
+        if schema_version != version:
+            print(
+                f"ERROR: Version mismatch for {source_json}: "
+                f"CSV={version!r}, JSON={schema_version!r}"
+            )
+            continue
+        if schema.get("$id") != expected_id:
+            print(
+                f"ERROR: $id mismatch for {source_json}:\n"
+                f"  expected: {expected_id}\n"
+                f"  actual:   {schema.get('$id')}"
+            )
+            continue
+
         out_dir.mkdir(parents=True, exist_ok=True)
+        version_dir = out_dir / version
+        version_json_path = version_dir / "master-schema.json"
+
+        if version_json_path.exists():
+            if version_json_path.read_bytes() != source_json.read_bytes():
+                print(
+                    f"ERROR: Refusing to overwrite immutable release: {version_json_path}. "
+                    "Increase the version in the CSV and JSON schema."
+                )
+                continue
+            print(f"UNCHANGED immutable release: {version_json_path}")
+        else:
+            version_dir.mkdir(parents=True, exist_ok=False)
+            shutil.copyfile(source_json, version_json_path)
+            print(f"CREATED immutable release: {version_json_path}")
+
         shutil.copyfile(source_json, json_path)
+        print(f"UPDATED latest schema: {json_path}")
+
+        versions = published_versions(out_dir)
 
         html = generate_html(
             process_name=process_name,
             domain_name=domain_name,
+            domain_slug=domain_slug,
+            slug=slug,
+            version=version,
+            versions=versions,
             schema_title=schema.get("title", process_name),
             description=description or schema.get("description", ""),
             rows=table_rows(schema),
@@ -348,7 +444,7 @@ def main() -> None:
         )
 
         index_path.write_text(html, encoding="utf-8")
-        print(f"CREATED: {index_path}")
+        print(f"UPDATED schema page: {index_path}")
 
     write_schema_index(metadata)
 

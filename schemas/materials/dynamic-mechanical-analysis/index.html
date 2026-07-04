@@ -36,7 +36,8 @@
 
       <p class="schema-meta">
         Domain: Materials &amp; Chemistry<br>
-        Schema: DMA / SAOS experiment record (stable interchange schema)
+        Schema: DMA / SAOS experiment record (stable slim interchange schema)<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
@@ -77,19 +78,19 @@
           <tr>
             <td>metadata</td>
             <td>Object</td>
-            <td></td>
+            <td>Administrative and provenance metadata for the experiment record.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>sample</td>
             <td>Object</td>
-            <td></td>
+            <td>Sample identity, geometry, conditioning history, and material context.</td>
             <td>Yes</td>
           </tr>
           <tr>
             <td>instrument</td>
             <td>Object</td>
-            <td></td>
+            <td>Instrument identity, fixture, temperature control, and capability metadata.</td>
             <td>Yes</td>
           </tr>
           <tr>
@@ -101,19 +102,19 @@
           <tr>
             <td>time_temperature_superposition</td>
             <td>Object</td>
-            <td></td>
+            <td>Optional time-temperature superposition (TTS) metadata and master-curve data.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>data_quality</td>
             <td>Object</td>
-            <td></td>
+            <td>Compact quality-control flags and optional summary score for the record.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>interpretation</td>
             <td>Object</td>
-            <td></td>
+            <td>Optional human-authored interpretation of the experiment results.</td>
             <td>No</td>
           </tr>
           <tr>
@@ -136,11 +137,16 @@
 
         <ul>
           <li>
-            <span>ORKG template / SHACL representation — forthcoming</span>
+            <a href="https://orkg.org/templates/R1900098">View template in ORKG</a>
+            <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/materials/dynamic-mechanical-analysis/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/materials/dynamic-mechanical-analysis/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
       </div>

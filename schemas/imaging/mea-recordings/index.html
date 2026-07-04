@@ -36,7 +36,8 @@
 
       <p class="schema-meta">
         Domain: Imaging &amp; Measurement<br>
-        Schema: MEA Recordings Process Schema
+        Schema: MEA Recordings Process Schema<br>
+        Current version: 1.0.0
       </p>
 
       <p class="schema-description">
@@ -84,7 +85,7 @@
             <td>environment</td>
             <td>Object</td>
             <td>Environmental control parameters for physiological maintenance</td>
-            <td>No</td>
+            <td>Yes</td>
           </tr>
           <tr>
             <td>stimulation</td>
@@ -95,13 +96,13 @@
           <tr>
             <td>dataProcessing</td>
             <td>Object</td>
-            <td>Data processing parameters, software, and computational methods used for analysis</td>
+            <td>Data processing parameters, software, and computational methods used for analysis.</td>
             <td>No</td>
           </tr>
           <tr>
             <td>outputMetrics</td>
             <td>Array</td>
-            <td>Target metrics to be extracted from recordings. Specifies analysis focus during acquisition setup. Field potential duration, corrected metrics, and action potential-related metrics (derived from field potential measurements) are particularly relevant for cardiac applications. Short-term variability (STV) is critical for assessing arrhythmia risk. Conduction velocity is essential for estimating sodium current effects.</td>
+            <td>Target metrics to be extracted from recordings. Specifies analysis focus during acquisition setup.</td>
             <td>No</td>
           </tr>
         </tbody>
@@ -118,11 +119,16 @@
 
         <ul>
           <li>
-            <span>ORKG template / SHACL representation — forthcoming</span>
+            <a href="https://orkg.org/templates/R1898211">View template in ORKG</a>
+            <span> — ORKG template / SHACL representation</span>
           </li>
           <li>
-            <a href="master-schema.json">Download master-schema.json</a>
-            <span> — JSON Schema representation</span>
+            <a href="/schemas/imaging/mea-recordings/master-schema.json">Latest version (1.0.0)</a>
+            <span> &mdash; JSON Schema representation</span>
+          </li>
+          <li>
+            <a href="/schemas/imaging/mea-recordings/1.0.0/master-schema.json">Version 1.0.0</a>
+            <span> &mdash; immutable JSON Schema release</span>
           </li>
         </ul>
       </div>
