@@ -64,10 +64,46 @@
         </thead>
         <tbody>
           <tr>
-            <td>crisprCas9Process</td>
+            <td>inputs</td>
             <td>Object</td>
-            <td>Root object representing the entire CRISPR-based gene-editing or detection process.</td>
+            <td>Components and sequences required for the CRISPR-based editing or detection process.</td>
             <td>Yes</td>
+          </tr>
+          <tr>
+            <td>deliveryExecution</td>
+            <td>Object</td>
+            <td>Groups the physical execution, molecular format, timing, and biological host for the CRISPR-Cas9 process.</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>experimentalSettings</td>
+            <td>Object</td>
+            <td>Experimental parameters and protocols for delivering CRISPR components into cells or for in vitro detection assays.</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>instruments</td>
+            <td>Object</td>
+            <td>Instruments and equipment used in the CRISPR-based process, excluding delivery systems which are now part of experimentalSettings.</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>outputs</td>
+            <td>Object</td>
+            <td>Results and metrics from the CRISPR-based editing or detection process.</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>safetyAndSecurityDashboard</td>
+            <td>Object</td>
+            <td>Groups all risk-related data, uniting bio-physical variations with analytical off-target assessments.</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>notes</td>
+            <td>String</td>
+            <td>Additional notes or observations about the CRISPR-based process.</td>
+            <td>No</td>
           </tr>
         </tbody>
       </table>

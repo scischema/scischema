@@ -9,9 +9,7 @@
     "cage_identity",
     "synthesis_procedure",
     "characterisation",
-    "host_guest_properties",
-    "other_properties",
-    "applications"
+    "host_guest_properties"
   ],
   "properties": {
     "cage_identity": {
