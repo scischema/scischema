@@ -1495,10 +1495,7 @@
     "detector_geometry",
     "input_data_and_detector_models",
     "reconstruction_algorithms",
-    "calibration_strategy",
-    "machine_learning_configuration",
-    "performance_validation",
-    "trigger_and_event_selection"
+    "performance_validation"
   ],
   "unevaluatedProperties": false
 }

@@ -269,8 +269,6 @@
     "specimenGeometry",
     "loadingType",
     "loadingParameters",
-    "testEnvironment",
-    "equipment",
     "outputs"
   ],
   "unevaluatedProperties": false
