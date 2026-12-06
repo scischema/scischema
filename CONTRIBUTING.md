@@ -4,6 +4,8 @@ Thank you for contributing to SciSchema.
 
 SciSchema is a community-driven collection of machine-readable scientific process schemas. Contributions are welcome through GitHub pull requests.
 
+Unless otherwise noted, schemas and documentation are published under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [LICENSE](LICENSE) for the full text.
+
 ## Adding a New SciSchema Schema
 
 ### 1. Fork the Repository

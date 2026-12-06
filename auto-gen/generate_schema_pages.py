@@ -241,7 +241,7 @@ def generate_html(
   </main>
 
   <footer>
-    <a href="/terms/">Terms and conditions</a>
+    <a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
     <span>•</span>
     <span>SciSchema</span>
     <span>•</span>
@@ -334,7 +334,7 @@ def generate_schema_index(metadata: list[dict]) -> str:
   </main>
 
   <footer>
-    <a href="/terms/">Terms and conditions</a>
+    <a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
     <span>•</span>
     <span>SciSchema</span>
     <span>•</span>

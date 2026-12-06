@@ -8,8 +8,8 @@
   <a href="https://scischema.org">
     <img src="https://img.shields.io/badge/Website-scischema.org-red">
   </a>
-  <a href="https://creativecommons.org/licenses/by-sa/4.0/">
-    <img src="https://img.shields.io/badge/License-CC_BY--SA_4.0-lightgrey.svg">
+  <a href="https://creativecommons.org/licenses/by/4.0/">
+    <img src="https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg" alt="License: CC BY 4.0">
   </a>
 </p>
 
@@ -44,6 +44,6 @@ Please see [CONTRIBUTING.md](CONTRIBUTING.md) for detailed instructions on addin
 
 ## ⚖️ License
 
-Unless otherwise noted, the schemas and documentation in this repository are licensed under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
+Unless otherwise noted, the schemas and documentation in this repository are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [LICENSE](LICENSE) for the full text.
 
-This license permits commercial use, distribution, and adaptation, provided that attribution is given and derivative works are distributed under the same license.
+You may share and adapt this material, including for commercial purposes, provided that you give appropriate credit, link to the license, and indicate if changes were made.
