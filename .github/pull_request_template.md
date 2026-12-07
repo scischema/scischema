@@ -15,6 +15,8 @@ Please complete the information below to help us review your contribution.
 
 **Slug:**
 
+**Version (matching JSON, CSV, and versioned `$id`):**
+
 **Short description:**
 
 **ORKG template URL (if available):**
@@ -32,6 +34,9 @@ Please complete the information below to help us review your contribution.
 - [ ] Ran `python auto-gen/generate_schema_pages.py`
 - [ ] Generated `schemas/<domain_slug>/<slug>/index.html`
 - [ ] Generated `schemas/<domain_slug>/<slug>/master-schema.json`
+- [ ] Generated `schemas/<domain_slug>/<slug>/<version>/master-schema.json`
+- [ ] Included the updated `schemas/index.html` and all generated changes
+- [ ] Preserved every previously published versioned release
 
 ---
 
@@ -41,9 +46,19 @@ Please complete the information below to help us review your contribution.
 
 - [ ] JSON file is valid
 - [ ] Metadata row is complete
+- [ ] Regression tests and `--validate-only` pass
+- [ ] `python auto-gen/generate_schema_pages.py --check` passes
 - [ ] Generated page displays correctly
-- [ ] Download link to `master-schema.json` works
+- [ ] Latest and versioned schema download links work
 - [ ] ORKG link works, if provided
+
+## Compatibility and Scientific Review
+
+Describe changes to accepted data, required fields, types, units, or field meaning.
+Provide references for scientific claims and identify questions for domain review.
+
+CI and Codex provide checks and review feedback. A maintainer approves scientific
+content and performs the merge.
 
 ---
 
