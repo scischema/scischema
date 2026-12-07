@@ -1,9 +1,17 @@
+import argparse
 import csv
+from decimal import Decimal, InvalidOperation
+import io
 import json
+import math
 import re
-import shutil
+import subprocess
+import sys
 from html import escape
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator, SchemaError
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -13,7 +21,17 @@ SOURCE_DIR = SCRIPT_DIR / "schema-json"
 METADATA_FILE = SCRIPT_DIR / "schema-metadata.csv"
 TARGET_DIR = WEBSITE_ROOT / "schemas"
 
-VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
+VERSION_RE = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?"
+)
+SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+METADATA_COLUMNS = (
+    "filename", "process_name", "domain_slug", "domain_name", "slug",
+    "orkg_url", "description", "version",
+)
+SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
 
 def slugify(text: str) -> str:
@@ -23,7 +41,9 @@ def slugify(text: str) -> str:
     return text.strip("-")
 
 
-def prop_type(prop: dict) -> str:
+def prop_type(prop: dict | bool) -> str:
+    if isinstance(prop, bool):
+        return "Any" if prop else "Never"
     if "$ref" in prop:
         return "Object"
 
@@ -43,16 +63,36 @@ def table_rows(schema: dict) -> str:
         rows.append(f"""          <tr>
             <td>{escape(name)}</td>
             <td>{escape(prop_type(prop))}</td>
-            <td>{escape(prop.get("description", ""))}</td>
+            <td>{escape(prop.get("description", "")) if isinstance(prop, dict) else ""}</td>
             <td>{"Yes" if name in required else "No"}</td>
           </tr>""")
 
     return "\n".join(rows)
 
 
+def parse_metadata(text: str, require_version: bool = True) -> list[dict]:
+    with io.StringIO(text.lstrip("\ufeff"), newline="") as f:
+        reader = csv.DictReader(f, strict=True)
+        if (reader.fieldnames is None
+                or len(reader.fieldnames) != len(METADATA_COLUMNS)
+                or set(reader.fieldnames) != set(METADATA_COLUMNS)):
+            raise ValueError(f"CSV header must contain exactly: {','.join(METADATA_COLUMNS)}")
+        metadata = []
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError(f"CSV line {reader.line_num}: wrong number of columns")
+            row = {key: value.strip() for key, value in row.items()}
+            for key in METADATA_COLUMNS:
+                if key != "orkg_url" and (key != "version" or require_version) and not row[key]:
+                    raise ValueError(f"CSV line {reader.line_num}: {key} is required")
+            metadata.append(row)
+        if not metadata:
+            raise ValueError("Metadata must contain at least one schema")
+        return metadata
+
+
 def load_metadata() -> list[dict]:
-    with METADATA_FILE.open("r", encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+    return parse_metadata(METADATA_FILE.read_text(encoding="utf-8-sig"))
 
 
 def validate_version(version: str) -> str:
@@ -65,10 +105,14 @@ def validate_version(version: str) -> str:
     return version
 
 
-def version_sort_key(version: str) -> tuple[int, int, int, str]:
+def version_sort_key(version: str) -> tuple:
     core, _, prerelease = version.partition("-")
     major, minor, patch = (int(part) for part in core.split("."))
-    return major, minor, patch, prerelease
+    identifiers = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in prerelease.split(".")
+    ) if prerelease else ()
+    return major, minor, patch, not prerelease, identifiers
 
 
 def published_versions(out_dir: Path) -> list[str]:
@@ -347,107 +391,207 @@ def generate_schema_index(metadata: list[dict]) -> str:
 """
 
 
-def write_schema_index(metadata: list[dict]) -> None:
-    index_path = TARGET_DIR / "index.html"
-    html = generate_schema_index(metadata)
-    index_path.write_text(html, encoding="utf-8")
-    print(f"UPDATED: {index_path}")
+def safe_path(root: Path, *parts: str) -> Path:
+    """Reject symlinks and paths that could redirect generated files."""
+    path = root.joinpath(*parts)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"Path escapes {root}: {path}")
+    for parent in (path, *path.parents):
+        if parent.is_symlink():
+            raise ValueError(f"Symlinks are not supported: {path}")
+        if parent == root:
+            break
+    return path
 
 
-def main() -> None:
-    for path in [SOURCE_DIR, METADATA_FILE, TARGET_DIR]:
-        if not path.exists():
-            raise FileNotFoundError(f"Missing: {path}")
+def unique_json_object(pairs: list[tuple]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        result[key] = value
+    return result
 
+
+def reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
+def finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"JSON number exceeds the supported finite range: {value}")
+    try:
+        # Compare decimal values of the input token and the token that Python's
+        # JSON encoder will emit. Binary representation alone is not the test:
+        # ordinary values such as 0.1 round-trip correctly, but a precise large
+        # constant or a tiny nonzero bound must not be silently rounded away.
+        exact = Decimal(value)
+        serialized = Decimal(repr(number))
+    except InvalidOperation as error:
+        raise ValueError(f"Unsupported JSON number: {value}") from error
+    if exact != serialized:
+        raise ValueError(f"JSON number cannot round-trip without precision loss: {value}")
+    return number
+
+
+def validate_inputs() -> tuple[list[dict], list[dict]]:
+    """Preflight the whole catalog before generating any files."""
     metadata = load_metadata()
+    schemas = []
+    filenames = set()
+    destinations = set()
+    domains = {}
 
     for item in metadata:
-        filename = item["filename"].strip()
-        process_name = item["process_name"].strip()
-        domain_slug = item["domain_slug"].strip()
-        domain_name = item["domain_name"].strip()
-        slug = item["slug"].strip() or slugify(process_name)
-        version = validate_version(item.get("version", ""))
-        description = item["description"].strip()
-        orkg_url = item.get("orkg_url", "").strip()
-
-        source_json = SOURCE_DIR / filename
-        if not source_json.exists():
-            print(f"WARNING: Missing JSON file: {source_json}")
-            continue
-
-        out_dir = TARGET_DIR / domain_slug / slug
-        index_path = out_dir / "index.html"
-        json_path = out_dir / "master-schema.json"
-
-
+        filename = item["filename"]
         try:
-            with source_json.open("r", encoding="utf-8") as f:
-                schema = json.load(f)
-        except json.JSONDecodeError as e:
-            print(f"ERROR: Invalid JSON file: {source_json}")
-            print(f"Reason: {e}")
-            continue
+            if not filename.endswith(".json") or not SLUG_RE.fullmatch(filename[:-5]):
+                raise ValueError("filename must be a lowercase hyphenated name ending in .json")
+            for key in ("domain_slug", "slug"):
+                if not SLUG_RE.fullmatch(item[key]):
+                    raise ValueError(f"{key} must contain lowercase letters, digits and single hyphens")
+            destination = (item["domain_slug"], item["slug"])
+            if filename in filenames or destination in destinations:
+                raise ValueError("Duplicate filename or domain/slug destination in metadata")
+            filenames.add(filename)
+            destinations.add(destination)
+            domain_name = domains.setdefault(item["domain_slug"], item["domain_name"])
+            if domain_name != item["domain_name"]:
+                raise ValueError("domain_name must be consistent for a domain_slug")
+            if item["orkg_url"]:
+                url = urlsplit(item["orkg_url"])
+                if (url.scheme != "https" or url.hostname != "orkg.org"
+                        or url.username or url.password or url.port
+                        or any(char.isspace() for char in item["orkg_url"])):
+                    raise ValueError("orkg_url must be an HTTPS URL on orkg.org, or empty")
 
-        schema_version = str(schema.get("version", "")).strip()
-        expected_id = (
-            f"https://scischema.org/schemas/{domain_slug}/{slug}/"
-            f"{version}/master-schema.json"
-        )
-        if schema_version != version:
-            print(
-                f"ERROR: Version mismatch for {source_json}: "
-                f"CSV={version!r}, JSON={schema_version!r}"
+            version = validate_version(item["version"])
+            source_json = safe_path(SOURCE_DIR, filename)
+            schema = json.loads(
+                source_json.read_text(encoding="utf-8"),
+                object_pairs_hook=unique_json_object,
+                parse_constant=reject_json_constant,
+                parse_float=finite_json_float,
             )
-            continue
-        if schema.get("$id") != expected_id:
-            print(
-                f"ERROR: $id mismatch for {source_json}:\n"
-                f"  expected: {expected_id}\n"
-                f"  actual:   {schema.get('$id')}"
+            if not isinstance(schema, dict) or schema.get("$schema") != SCHEMA_DRAFT:
+                raise ValueError(f"Schema must be an object declaring $schema: {SCHEMA_DRAFT}")
+            Draft202012Validator.check_schema(schema)
+            if schema.get("type") != "object" or not schema.get("properties"):
+                raise ValueError("Process schemas must have type object and nonempty top-level properties")
+            for key in ("title", "description"):
+                if not isinstance(schema.get(key), str) or not schema[key].strip():
+                    raise ValueError(f"Schema {key} must be a nonempty string")
+            if schema.get("version") != version:
+                raise ValueError(f"Version mismatch: CSV={version!r}, JSON={schema.get('version')!r}")
+            expected_id = (
+                f"https://scischema.org/schemas/{item['domain_slug']}/{item['slug']}/"
+                f"{version}/master-schema.json"
             )
-            continue
+            if schema.get("$id") != expected_id:
+                raise ValueError(f"$id must be {expected_id}")
 
-        out_dir.mkdir(parents=True, exist_ok=True)
-        version_dir = out_dir / version
-        version_json_path = version_dir / "master-schema.json"
+            out_dir = safe_path(TARGET_DIR, *destination)
+            release_path = safe_path(out_dir, version, "master-schema.json")
+            if release_path.exists() and release_path.read_bytes() != source_json.read_bytes():
+                raise ValueError(f"Refusing to overwrite immutable release {version}; increase the version")
+            versions = published_versions(out_dir) if out_dir.exists() else []
+            if versions and version_sort_key(version) < version_sort_key(versions[0]):
+                raise ValueError(f"Current version cannot go backwards from {versions[0]} to {version}")
+            schemas.append(schema)
+        except (ValueError, OSError, SchemaError) as error:
+            raise ValueError(f"{filename}: {error}") from error
 
-        if version_json_path.exists():
-            if version_json_path.read_bytes() != source_json.read_bytes():
-                print(
-                    f"ERROR: Refusing to overwrite immutable release: {version_json_path}. "
-                    "Increase the version in the CSV and JSON schema."
-                )
-                continue
-            print(f"UNCHANGED immutable release: {version_json_path}")
-        else:
-            version_dir.mkdir(parents=True, exist_ok=False)
-            shutil.copyfile(source_json, version_json_path)
-            print(f"CREATED immutable release: {version_json_path}")
+    unlisted = {path.name for path in SOURCE_DIR.glob("*.json")} - filenames
+    if unlisted:
+        raise ValueError(f"Source schemas missing metadata: {', '.join(sorted(unlisted))}")
+    return metadata, schemas
 
-        shutil.copyfile(source_json, json_path)
-        print(f"UPDATED latest schema: {json_path}")
 
-        versions = published_versions(out_dir)
+def validate_published_releases(base_ref: str) -> None:
+    """Also detect edits/deletions when source and release are changed together."""
+    base = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}"],
+        cwd=WEBSITE_ROOT, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    changed = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "--diff-filter=MDT", "-z",
+         base, "--", "schemas/"],
+        cwd=WEBSITE_ROOT, check=True, capture_output=True, text=True,
+    ).stdout.split("\0")
+    for path in filter(None, changed):
+        parts = path.split("/")
+        if (len(parts) == 5 and VERSION_RE.fullmatch(parts[3])
+                and parts[4] == "master-schema.json"):
+            raise ValueError(f"Published release changed or removed relative to {base_ref}: {path}")
 
+
+def expected_outputs(metadata: list[dict], schemas: list[dict]) -> dict[Path, bytes]:
+    outputs = {TARGET_DIR / "index.html": generate_schema_index(metadata).encode("utf-8")}
+    for item, schema in zip(metadata, schemas):
+        out_dir = TARGET_DIR / item["domain_slug"] / item["slug"]
+        version = item["version"]
+        versions = published_versions(out_dir) if out_dir.exists() else []
+        versions = sorted(set(versions) | {version}, key=version_sort_key, reverse=True)
+        source = (SOURCE_DIR / item["filename"]).read_bytes()
+        outputs[out_dir / "master-schema.json"] = source
+        outputs[out_dir / version / "master-schema.json"] = source
         html = generate_html(
-            process_name=process_name,
-            domain_name=domain_name,
-            domain_slug=domain_slug,
-            slug=slug,
-            version=version,
-            versions=versions,
-            schema_title=schema.get("title", process_name),
-            description=description or schema.get("description", ""),
-            rows=table_rows(schema),
-            orkg_url=orkg_url,
+            process_name=item["process_name"], domain_name=item["domain_name"],
+            domain_slug=item["domain_slug"], slug=item["slug"], version=version,
+            versions=versions, schema_title=schema["title"], description=item["description"],
+            rows=table_rows(schema), orkg_url=item["orkg_url"],
         )
+        outputs[out_dir / "index.html"] = html.encode("utf-8")
+    for path in outputs:
+        safe_path(TARGET_DIR, str(path.relative_to(TARGET_DIR)))
+    return outputs
 
-        index_path.write_text(html, encoding="utf-8")
-        print(f"UPDATED schema page: {index_path}")
 
-    write_schema_index(metadata)
+def output_matches(path: Path, content: bytes) -> bool:
+    if not path.is_file():
+        return False
+    existing = path.read_bytes()
+    if path.suffix == ".html":
+        # Git may check HTML out with CRLF on Windows. Releases remain byte-exact.
+        existing = existing.replace(b"\r\n", b"\n")
+    return existing == content
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate and generate the SciSchema catalog.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--validate-only", action="store_true", help="Validate inputs without writing files")
+    mode.add_argument("--check", action="store_true", help="Fail if generated files are missing or stale; write nothing")
+    parser.add_argument("--base-ref", help="Reject changes to releases published at this Git commit/ref")
+    args = parser.parse_args(argv)
+    try:
+        metadata, schemas = validate_inputs()
+        if args.base_ref:
+            validate_published_releases(args.base_ref)
+        # Rendering is part of preflight, so input errors never leave a partial catalog.
+        outputs = expected_outputs(metadata, schemas)
+        if args.validate_only:
+            print(f"Validated {len(schemas)} schemas and metadata rows.")
+            return 0
+        stale = [path for path, content in outputs.items() if not output_matches(path, content)]
+        if args.check:
+            if stale:
+                for path in stale:
+                    print(f"STALE OR MISSING: {path.relative_to(WEBSITE_ROOT)}", file=sys.stderr)
+                raise ValueError("Run python auto-gen/generate_schema_pages.py and commit the generated files")
+            print(f"All {len(outputs)} generated files are current.")
+            return 0
+        for path in stale:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(outputs[path])
+            print(f"UPDATED: {path.relative_to(WEBSITE_ROOT)}")
+        print(f"Generated {len(schemas)} schemas; updated {len(stale)} files.")
+        return 0
+    except (ValueError, OSError, csv.Error, subprocess.CalledProcessError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

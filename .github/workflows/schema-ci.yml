@@ -1,0 +1,95 @@
+name: Schema CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version_base_sha:
+        description: 'Merged baseline SHA for a bot-prepared release'
+        required: false
+        type: string
+
+# Fork contributions need no secrets and receive no repository write permission.
+permissions:
+  contents: read
+
+concurrency:
+  group: schema-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: auto-gen/requirements.txt
+      - name: Install validation dependencies
+        run: python -m pip install -r auto-gen/requirements.txt
+      - name: Test validation and generation
+        run: python -m unittest discover -s auto-gen/tests -v
+      - name: Validate catalog and protect published releases
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE_SHA: ${{ github.event.before }}
+          RELEASE_BASE_SHA: ${{ inputs.version_base_sha }}
+        shell: bash
+        run: |
+          base_ref="${PR_BASE_SHA:-${RELEASE_BASE_SHA:-$PUSH_BASE_SHA}}"
+          if [[ -n "$base_ref" && ! "$base_ref" =~ ^0+$ ]]; then
+            python auto-gen/generate_schema_pages.py --validate-only --base-ref "$base_ref"
+            python auto-gen/prepare_schema_release.py --base-ref "$base_ref" --check
+          else
+            python auto-gen/generate_schema_pages.py --validate-only
+          fi
+
+  generate:
+    name: Generate catalog
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: auto-gen/requirements.txt
+      - name: Install validation dependencies
+        run: python -m pip install -r auto-gen/requirements.txt
+      - name: Generate schema pages and catalog
+        run: python auto-gen/generate_schema_pages.py
+      - name: Upload generated site for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scischema-site-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            index.html
+            style.css
+            CNAME
+            assets/
+            about/
+            docs/
+            schemas/
+      - name: Require committed generated files to match
+        shell: bash
+        run: |
+          if [[ -n "$(git status --porcelain --untracked-files=all -- schemas/)" ]]; then
+            git status --short -- schemas/
+            echo "::error::Generated files are stale or missing. Run python auto-gen/generate_schema_pages.py and commit all changed files under schemas/."
+            exit 1
+          fi
