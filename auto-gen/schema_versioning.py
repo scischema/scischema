@@ -1,5 +1,6 @@
 """Conservative, deterministic version decisions; no network or file writes."""
 
+from decimal import Decimal
 import json
 
 
@@ -22,6 +23,11 @@ MISSING = object()
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def decimal_bound(value):
+    """Compare the exact decimal value emitted in JSON, not a float's binary payload."""
+    return Decimal(canonical(value))
 
 
 def content(schema):
@@ -152,10 +158,10 @@ def classify(old, new):
                     return values
                 record("minor" if types(x) <= types(y) else "major", location, "Accepted types were expanded or narrowed")
             elif key in {"minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties"}:
-                record("minor" if y is MISSING or (x is not MISSING and y <= x) else "major",
+                record("minor" if y is MISSING or (x is not MISSING and decimal_bound(y) <= decimal_bound(x)) else "major",
                        location, "Lower bound was relaxed or strengthened")
             elif key in {"maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties"}:
-                record("minor" if y is MISSING or (x is not MISSING and y >= x) else "major",
+                record("minor" if y is MISSING or (x is not MISSING and decimal_bound(y) >= decimal_bound(x)) else "major",
                        location, "Upper bound was relaxed or strengthened")
             elif key == "uniqueItems":
                 record("minor" if not b.get(key, False) else "major", location, "Array uniqueness requirement changed")

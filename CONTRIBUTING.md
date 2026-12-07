@@ -72,6 +72,8 @@ Supported minor cases include relaxing numeric/length/count bounds, removing
 required fields, expanding enums or types, and adding an optional property to a
 previously closed simple object. An optional property in an open object can
 constrain previously accepted data and therefore receives a major bump.
+Bound comparisons use the exact decimal values written to JSON, including when
+one bound uses integer notation and another uses decimal or exponent notation.
 
 Validation changes involving references, composition, conditional/evaluation rules,
 or other unhandled behavior use the **conservative major-version fallback**.
@@ -145,6 +147,7 @@ overwrite that orphan; a maintainer should inspect/remove that unmerged preparat
 branch before retrying. Do not edit bot-owned preparation branches directly.
 Network failures while inspecting one source trigger an independent attempt to
 close its prepared PR and do not stop reconciliation of other contributions.
+This also applies to the explicitly requested PR on a manual retry.
 The run reports failures, including failed cleanup attempts; inspect and retry
 the run when connectivity returns. A cleanup request can itself fail during an
 outage, so its successful completion must not be assumed.

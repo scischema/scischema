@@ -25,6 +25,26 @@ class CompatibilityTests(unittest.TestCase):
             new["properties"]["x"]["minimum"] = minimum
             self.assertEqual(classify(self.schema, new)["bump"], expected)
 
+    def test_mixed_numeric_bounds_follow_serialized_decimal_values(self):
+        # These integers lie between a float's binary payload and the decimal
+        # value of the JSON token it serializes to. Both tokens pass parsing.
+        boundaries = (("99999999999999995000000", "1e23"),
+                      ("-99999999999999995000000", "-1e23"))
+        keys = ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum")
+        for left, right in boundaries:
+            for old_literal, new_literal in ((left, right), (right, left)):
+                for key in keys:
+                    with self.subTest(old=old_literal, new=new_literal, key=key):
+                        def parsed(literal):
+                            return release.parse_schema((
+                                '{"$schema":' + json.dumps(release.generator.SCHEMA_DRAFT)
+                                + ',"' + key + '":' + literal + '}').encode())
+                        old, new = parsed(old_literal), parsed(new_literal)
+                        lower = key in {"minimum", "exclusiveMinimum"}
+                        relaxed = (Decimal(new_literal) < Decimal(old_literal) if lower
+                                   else Decimal(new_literal) > Decimal(old_literal))
+                        self.assertEqual(classify(old, new)["bump"], "minor" if relaxed else "major")
+
     def test_required_relaxation_and_addition(self):
         new = deepcopy(self.schema)
         new["required"] = []
@@ -319,6 +339,44 @@ class ReleasePlanTests(unittest.TestCase):
 
 
 class BotTests(unittest.TestCase):
+    def test_requested_source_lookup_failure_does_not_skip_other_contributions(self):
+        for failure in (HTTPError("https://api.github.com/", 404, "not found", {}, None),
+                        URLError("temporary connection failure"), TimeoutError("socket timed out")):
+            with self.subTest(failure=type(failure).__name__):
+                api = unittest.mock.Mock(repository="scischema/scischema")
+                other = {"number": 9, "state": "open", "head": {
+                             "ref": "contribution", "sha": "a" * 40,
+                             "repo": {"full_name": "someone/fork"}},
+                         "base": {"ref": "main", "repo": {"full_name": api.repository}}}
+                def repo(method, path, body=None):
+                    if method == "GET" and path == "pulls/7":
+                        raise failure
+                    if method == "GET" and path == "pulls/9":
+                        return other
+                    if method == "GET" and path.startswith("compare/"):
+                        return {"merge_base_commit": {"sha": "d" * 40}}
+                    raise AssertionError((method, path))
+                def pages(path):
+                    if path == "pulls?state=open":
+                        return [other]
+                    if path == "pulls/9/files":
+                        return [{"filename": release.SOURCE_PREFIX + "pcr.json", "status": "modified"}]
+                    if path.startswith("pulls?state=all&head="):
+                        return []
+                    raise AssertionError(path)
+                api.repo.side_effect, api.pages.side_effect = repo, pages
+                event = {"repository": {"default_branch": "main"}, "inputs": {"pull_request_number": "7"}}
+                with patch.object(bot, "snapshot", return_value=("d" * 40, {})), \
+                     patch.object(bot, "fetch_inputs", return_value={}), \
+                     patch.object(bot, "merge_inputs", return_value={}), \
+                     patch.object(bot, "plan_release", return_value={}), \
+                     patch.object(bot, "publish", return_value="prepared #9") as publish:
+                    with self.assertRaisesRegex(ValueError, "PR #7"):
+                        bot.run(api, Path("."), event, "workflow_dispatch")
+                publish.assert_called_once()
+                self.assertEqual(publish.call_args.args[2]["number"], 9)
+                api.repo.assert_any_call("GET", "pulls/7")
+
     def test_every_event_reconciles_other_sources_and_orphaned_prepared_prs(self):
         """The triggering event may replace a different PR's pending update/close."""
         source = {"number": 7, "state": "open", "draft": False,

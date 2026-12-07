@@ -298,7 +298,7 @@ def run(api, root, event, event_name):
     # Every surviving run reconciles repository state, not just its trigger PR.
     # In particular, closed sources no longer occur in the open-PR listing.
     open_prs = api.pages("pulls?state=open")
-    candidates = {pr["number"]: pr for pr in open_prs if prepared_source(api, pr) is None}
+    candidates = {pr["number"] for pr in open_prs if prepared_source(api, pr) is None}
     messages, errors = [], []
     for prepared in open_prs:
         number = prepared_source(api, prepared)
@@ -312,7 +312,7 @@ def run(api, root, event, event_name):
                     or marker.group(3) != prepared["head"]["sha"]):
                 api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
             if eligible_source(api, source, default_branch):
-                candidates[number] = source
+                candidates.add(number)
         except Exception as error:
             # A deleted/unavailable source must not leave a mergeable release.
             # Transport errors (including timeouts), malformed responses, and
@@ -326,8 +326,9 @@ def run(api, root, event, event_name):
     if requested:
         if not re.fullmatch(r"[1-9][0-9]*", requested):
             raise ValueError("pull_request_number must be a positive PR number")
-        source = api.repo("GET", f"pulls/{requested}")
-        candidates[source["number"]] = source
+        # Fetch requested PRs inside the same per-source failure boundary as
+        # discovered contributions, so a failed manual lookup cannot skip others.
+        candidates.add(int(requested))
     baseline_snapshot = snapshot(root, "HEAD")
     base_sha, baseline = baseline_snapshot
     origins = {base_sha: baseline}
