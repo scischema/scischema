@@ -49,7 +49,10 @@ fails, ask in your PR.
 ## Need help?
 
 - [Schema format and optional local checks](docs/schema-release-guide.md)
-- [Open an issue](https://github.com/scischema/scischema/issues/new) to discuss an idea or correction. Issues do not start the release bot or create PRs.
+- [Propose a new schema](https://github.com/scischema/scischema/issues/new?template=new-schema.yml)
+- [Report a schema problem](https://github.com/scischema/scischema/issues/new?template=schema-problem.yml)
 - For code or documentation changes, open a normal PR; release preparation does not apply.
+
+Issues are optional discussions. Submitting a form does not start the release bot or create a PR.
 
 Contributions use [CC BY 4.0](LICENSE), unless otherwise noted.
