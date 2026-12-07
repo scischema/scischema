@@ -2,10 +2,9 @@ name: Prepare schema release PR
 
 on:
   pull_request_target:
+    # A full reversion removes schema paths from the PR diff. Reconcile every
+    # update so withdrawing inputs can close an older prepared release PR.
     types: [opened, synchronize, reopened, ready_for_review, closed]
-    paths:
-      - 'auto-gen/schema-json/**'
-      - 'auto-gen/schema-metadata.csv'
   push:
     branches: [main]
   workflow_dispatch:

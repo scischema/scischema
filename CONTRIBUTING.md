@@ -114,7 +114,10 @@ corrections; the bot refreshes its prepared branch. Repeated preparation does no
 increment the number again. Updates to `main` refresh open contributions; conflicts
 with another merged change stop preparation rather than silently reverting it.
 Review decisions appear in the prepared PR body and links appear in the workflow
-summary. Closing an input PR closes its unmerged prepared PR. Merging a prepared
+summary. Closing an input PR closes its unmerged prepared PR. Withdrawing all
+schema JSON/CSV changes also closes that prepared PR, even if the input PR stays
+open with unrelated changes. PR code updates trigger reconciliation so a complete
+reversion cannot be missed by a path filter. Merging a prepared
 PR closes its input PR if no newer input commits have appeared. The bot never
 approves, merges, enables auto-merge, or bypasses the maintainer rule.
 Its API client also rejects review/approval, merge, auto-merge, and unlisted write

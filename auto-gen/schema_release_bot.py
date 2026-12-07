@@ -294,6 +294,9 @@ def run(api, root, event, event_name):
         try:
             files = api.pages(f"pulls/{source['number']}/files")
             if not check_contribution_files(files, baseline):
+                # The contributor may have withdrawn inputs after a prepared PR
+                # was opened. Do not leave that obsolete release mergeable.
+                close_prepared(api, source["number"])
                 continue
             comparison = api.repo("GET", f"compare/{base_sha}...{source['head']['sha']}")
             origin_sha = comparison["merge_base_commit"]["sha"]

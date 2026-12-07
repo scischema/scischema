@@ -243,6 +243,40 @@ class ReleasePlanTests(unittest.TestCase):
 
 
 class BotTests(unittest.TestCase):
+    def test_withdrawn_schema_inputs_close_prepared_pr_on_update_and_main_refresh(self):
+        source = {"number": 7, "state": "open", "draft": False,
+                  "head": {"ref": "contribution", "sha": "a" * 40},
+                  "base": {"ref": "main", "repo": {"full_name": "scischema/scischema"}}}
+        prepared = {"number": 8, "state": "open", "head": {"ref": bot.BRANCH_PREFIX + "7"},
+                    "user": {"login": "github-actions[bot]"}}
+        for event_name in ("pull_request_target", "push"):
+            for remaining in ([], [{"filename": "README.md", "status": "modified"}]):
+                with self.subTest(event=event_name, remaining=remaining):
+                    api = unittest.mock.Mock()
+                    api.repository = "scischema/scischema"
+                    api.repo.return_value = source
+                    def pages(path):
+                        if path == "pulls?state=open":
+                            return [source]
+                        if path == "pulls/7/files":
+                            return remaining
+                        if path.startswith("pulls?state=all&head="):
+                            return [prepared]
+                        raise AssertionError(f"Unexpected API request: {path}")
+                    api.pages.side_effect = pages
+                    event = {"repository": {"default_branch": "main"}}
+                    if event_name == "pull_request_target":
+                        event.update(action="synchronize", pull_request=source)
+                    with patch.object(bot, "snapshot", return_value=("b" * 40, {})), \
+                         patch.object(bot, "fetch_inputs") as fetch, \
+                         patch.object(bot, "plan_release") as plan, \
+                         patch.object(bot, "publish") as publish:
+                        bot.run(api, Path("."), event, event_name)
+                    api.repo.assert_any_call("PATCH", "pulls/8", {"state": "closed"})
+                    fetch.assert_not_called()
+                    plan.assert_not_called()
+                    publish.assert_not_called()
+
     def test_api_client_blocks_reviews_merging_and_other_writes_before_network(self):
         api = bot.GitHub("scischema/scischema", "test-token")
         blocked = (
