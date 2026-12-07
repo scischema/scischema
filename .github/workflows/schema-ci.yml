@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version_base_sha:
+        description: 'Merged baseline SHA for a bot-prepared release'
+        required: false
+        type: string
 
 # Fork contributions need no secrets and receive no repository write permission.
 permissions:
@@ -37,11 +42,13 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BASE_SHA: ${{ github.event.before }}
+          RELEASE_BASE_SHA: ${{ inputs.version_base_sha }}
         shell: bash
         run: |
-          base_ref="${PR_BASE_SHA:-$PUSH_BASE_SHA}"
+          base_ref="${PR_BASE_SHA:-${RELEASE_BASE_SHA:-$PUSH_BASE_SHA}}"
           if [[ -n "$base_ref" && ! "$base_ref" =~ ^0+$ ]]; then
             python auto-gen/generate_schema_pages.py --validate-only --base-ref "$base_ref"
+            python auto-gen/prepare_schema_release.py --base-ref "$base_ref" --check
           else
             python auto-gen/generate_schema_pages.py --validate-only
           fi

@@ -15,7 +15,7 @@ Please complete the information below to help us review your contribution.
 
 **Slug:**
 
-**Version (matching JSON, CSV, and versioned `$id`):**
+**Version:** Calculated by the release bot for schema-only contributions.
 
 **Short description:**
 
@@ -29,9 +29,12 @@ Please complete the information below to help us review your contribution.
 
 <!-- Check all that apply. -->
 
+For schema-only input PRs, submit the source JSON/metadata and let the bot prepare
+versions and generated files in a linked PR. Merge the bot-owned prepared PR.
+
 - [ ] Added JSON Schema file to `auto-gen/schema-json/`
 - [ ] Added metadata row to `auto-gen/schema-metadata.csv`
-- [ ] Ran `python auto-gen/generate_schema_pages.py`
+- [ ] Bot/local release preparer calculated versions and generated output (prepared PR)
 - [ ] Generated `schemas/<domain_slug>/<slug>/index.html`
 - [ ] Generated `schemas/<domain_slug>/<slug>/master-schema.json`
 - [ ] Generated `schemas/<domain_slug>/<slug>/<version>/master-schema.json`

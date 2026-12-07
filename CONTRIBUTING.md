@@ -26,19 +26,20 @@ Use a lowercase filename with digits or single hyphens between words, such as
 
 - Declare `"$schema": "https://json-schema.org/draft/2020-12/schema"`.
 - Have `"type": "object"`, nonempty top-level `properties`, a title, and a description.
-- Include a string `version`, such as `"1.0.0"`.
-- Use a versioned `$id` matching its metadata:
-  `https://scischema.org/schemas/<domain_slug>/<slug>/<version>/master-schema.json`.
+- Let the release bot set `version` and the versioned `$id`. For an existing schema,
+  leave these fields as they are; for a new schema they may be omitted.
 
 Add exactly one row per source file to `auto-gen/schema-metadata.csv`. Preserve
 the existing header and column order:
 
 ```csv
 filename,process_name,domain_slug,domain_name,slug,orkg_url,description,version
-pcr.json,PCR,biology,Biology & Biotechnology,pcr,https://orkg.org/templates/R1640868,Polymerase Chain Reaction amplifies DNA.,1.0.0
+pcr.json,PCR,biology,Biology & Biotechnology,pcr,https://orkg.org/templates/R1640868,Polymerase Chain Reaction amplifies DNA.,
 ```
 
-All fields are required except `orkg_url`, which may be empty. Use an actual HTTPS
+All fields are required except `orkg_url` and the bot-managed `version`, which may
+be empty in an input contribution. Keep the `version` column in the CSV header.
+Use an actual HTTPS
 URL on `orkg.org` when a template is available; leave the field empty otherwise.
 Quote CSV values containing commas or quotes. Reuse an existing domain's slug and
 name where appropriate. Domain slugs and schema slugs use lowercase letters,
@@ -48,18 +49,80 @@ unique, and all source JSON files must have metadata rows.
 ## Update an existing schema
 
 Published files at `schemas/<domain_slug>/<slug>/<version>/master-schema.json`
-are immutable. Do not edit, remove, or rename an existing release. Change the
-source file, increase `version` in both the JSON and CSV, and update `$id` to the
-new versioned URL. The generator preserves previous releases and updates the
-unversioned download to the current release.
+are immutable. Do not edit, remove, or rename an existing release. Edit only the
+source JSON and metadata. The release bot calculates the number, updates `$id`,
+preserves previous releases, and generates the current downloads and pages.
 
-Use semantic versions (`major.minor.patch`, optionally with a prerelease suffix
-such as `1.1.0-rc.1`; build metadata is not supported in release directory names).
-Increase the major version for incompatible changes, such as removing a field,
-adding a required field, or narrowing accepted values. Use a minor version for
-compatible additions and a patch version for compatible corrections. The current
-version cannot be older than an already published version. Metadata-only changes
-that leave schema bytes unchanged do not require a new release.
+## Automatic versioning protocol
+
+Each process schema has its own `major.minor.patch` version. The baseline is the
+latest merged release, never a number typed into the contribution or a previous
+unmerged bot commit. The first release is `1.0.0`. Lower components reset when a
+higher component increases (for example `1.2.3` becomes `2.0.0` for a major change).
+
+| Change | Automated decision |
+| --- | --- |
+| Formatting, key order, or root release bookkeeping only | No release; preserve the published source bytes |
+| Presentation annotations (`title`, `$comment`, `examples`) or description whitespace only | Patch |
+| A supported simple change proven to continue accepting old valid data | Minor |
+| Breaking change or compatibility not established | Major |
+| Substantive description, units/meaning, unknown keyword, or dialect change | Major, with an explanation |
+
+Supported minor cases include relaxing numeric/length/count bounds, removing
+required fields, expanding enums or types, and adding an optional property to a
+previously closed simple object. An optional property in an open object can
+constrain previously accepted data and therefore receives a major bump.
+
+Validation changes involving references, composition, conditional/evaluation rules,
+or other unhandled behavior use the **conservative major-version fallback**.
+Description edits beyond whitespace also use that fallback because code cannot
+establish that a scientific meaning or unit stayed the same. A harmless prose typo
+can therefore receive a major version; this is intentional rather than a claim
+that the change was proved incompatible. Codex and the maintainer still review
+scientific meaning. No automated classifier can establish every domain meaning.
+
+Catalog-only metadata edits do not increment the schema version. Published schema
+bytes are preserved. Automatic preparation does not support deleting/renaming a
+published schema, changing its domain/slug, or using a prerelease baseline; those
+need a separately reviewed migration. A new JSON Schema standard must first be
+supported by the validator and tests; version calculation does not enable it.
+
+## Submit schema inputs and review the prepared PR
+
+Open a **schema-only input PR** containing changes to
+`auto-gen/schema-json/*.json` and/or `auto-gen/schema-metadata.csv`. Generated
+output may be omitted. Keep code, workflows, and unrelated documentation in a
+separate PR. Mixed contributions are rejected by automatic preparation.
+
+After the preparation workflow is installed on `main`, it automatically:
+
+1. Reads source JSON and CSV as data using trusted code from `main`. It never
+   checks out or executes contributor code in the workflow that has write access.
+2. Compares against merged releases, calculates versions and explains the decisions,
+   updates metadata/IDs, validates everything, and regenerates the catalog.
+3. Creates or refreshes `codex/schema-release/pr-<input-number>` and opens a
+   **prepared PR authored by `github-actions[bot]`**. This separate identity lets
+   `@jd-coderepos` approve the prepared PR even when she authored the input PR.
+4. Explicitly dispatches Schema CI on the prepared branch using the GitHub token.
+   No personal access token or OpenAI API key is required. GitHub may also show an
+   approval prompt for the duplicate PR-triggered workflow; the dispatched run
+   provides the required checks for the same commit.
+
+The original input PR may fail the version/freshness checks. Review and merge the
+linked **prepared PR**, whose checks must pass. Edit the original input PR for
+corrections; the bot refreshes its prepared branch. Repeated preparation does not
+increment the number again. Updates to `main` refresh open contributions; conflicts
+with another merged change stop preparation rather than silently reverting it.
+Review decisions appear in the prepared PR body and links appear in the workflow
+summary. Closing an input PR closes its unmerged prepared PR. Merging a prepared
+PR closes its input PR if no newer input commits have appeared. The bot never
+approves, merges, enables auto-merge, or bypasses the maintainer rule.
+
+For a retry, run **Prepare schema release PR** in Actions with the input PR number,
+or leave the input empty to refresh all open contributions. If an API/network
+failure leaves a branch without its corresponding bot PR, preparation refuses to
+overwrite that orphan; a maintainer should inspect/remove that unmerged preparation
+branch before retrying. Do not edit bot-owned preparation branches directly.
 
 ## Validate and generate
 
@@ -67,9 +130,19 @@ From the repository root:
 
 ```bash
 python -m unittest discover -s auto-gen/tests -v
+python auto-gen/prepare_schema_release.py --base-ref origin/main
 python auto-gen/generate_schema_pages.py --validate-only
 python auto-gen/generate_schema_pages.py
 python auto-gen/generate_schema_pages.py --check
+```
+
+The first command after tests is the local equivalent of the bot's preparation.
+Fetch `origin/main` first. The ordinary generator deliberately requires finalized
+versions and IDs; it will reject unfinished input contributions. To verify the
+calculated release without writing, run:
+
+```bash
+python auto-gen/prepare_schema_release.py --base-ref origin/main --check
 ```
 
 The generator validates all metadata and source schemas before writing output.
@@ -126,6 +199,7 @@ repository permissions.
 - **Validate schemas** runs the regression tests and validates the whole catalog.
   On PRs it also compares published releases against the PR base commit; on pushes
   it compares against the previous commit (except a new branch's zero SHA).
+  It also checks that versions and generated output match the automatic decisions.
 - **Generate catalog** rebuilds the schema pages and index. It uploads a complete
   `scischema-site-<run_id>` artifact for review, retained for seven days, then fails
   if generated files differ from those committed in the PR, including new files.
@@ -133,8 +207,10 @@ repository permissions.
   `python -m http.server 8000` to inspect the site.
 
 If the generation check fails, run the generator locally and commit the output.
-The workflow generates a review artifact; it does not push commits, deploy the
-site, or merge contributions. Existing site publishing settings remain in effect.
+Schema CI generates a review artifact; it does not push commits, deploy the site,
+or merge contributions. The separate **Prepare schema release PR** workflow has
+scoped contents/PR write permissions and Actions permission to dispatch CI; it
+creates preparation commits and PRs. Existing site publishing settings remain in effect.
 Fork PRs may require a maintainer to approve the Actions run under GitHub's policy.
 
 Codex's contribution-review role is defined in [AGENTS.md](AGENTS.md). It focuses
@@ -146,7 +222,10 @@ establish. A maintainer or domain expert makes the final scientific judgment.
 After this workflow is merged into the default branch:
 
 1. Enable GitHub Actions for the repository if disabled. Confirm both workflow
-   jobs run on a representative PR.
+   jobs run on a representative PR. Under **Settings > Actions > General > Workflow
+   permissions**, enable **Allow GitHub Actions to create and approve pull requests**.
+   GitHub combines creation/approval in this setting; our bot only creates PRs and
+   never submits approval reviews. Organization policy must allow this setting.
 2. Configure a branch ruleset/protection rule for `main` requiring a pull request,
    at least one approving review, **Require review from Code Owners**, and successful **Validate schemas**
    and **Generate catalog** status checks. Select the checks from an actual run.
@@ -170,7 +249,8 @@ disabled until then.
 GitHub does not allow PR authors to approve their own pull requests. As the sole
 Code Owner, `@jd-coderepos` can approve contributors' PRs, but PRs authored under
 that account need an additional designated Code Owner/reviewer or a separately
-agreed exception. Do not silently add an admin bypass to get around this rule.
+agreed exception. For schema changes, merge the bot-owned prepared PR instead of
+the maintainer-authored input PR. Do not silently add an admin bypass to get around this rule.
 
 Passing CI or receiving a Codex review does not authorize merging. A maintainer
 reviews the generated site, scientific scope, evidence, and compatibility before

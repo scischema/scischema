@@ -19,7 +19,14 @@ Prepare fixes only when explicitly tasked to do so.
   Generate pages with `python auto-gen/generate_schema_pages.py`; change the
   generator rather than hand-editing generated schema pages.
 - Preserve existing `schemas/<domain>/<slug>/<version>/master-schema.json` releases.
-  Schema changes require a new version and matching metadata, JSON `version`, and `$id`.
+  The automatic release preparer calculates versions from merged releases and updates
+  metadata, JSON `version`, and `$id` together. Do not invent or manually coordinate
+  version numbers. Use `python auto-gen/prepare_schema_release.py --base-ref origin/main`
+  when preparing locally, then review its explanation.
+- Schema-only input PRs are converted into prepared PRs authored by
+  `github-actions[bot]`. The human maintainer reviews and merges the prepared PR.
+  Keep schema input changes separate from code/workflow changes. Edit the source
+  contribution, not the bot-maintained preparation branch.
 - Keep changes focused. Do not invent scientific claims, references, or ORKG URLs.
   Identify missing evidence and questions for a domain expert.
 
@@ -35,6 +42,8 @@ python auto-gen/generate_schema_pages.py --check
 ```
 
 For PR review, also validate with `--validate-only --base-ref <base-commit>`.
+Check automatic version decisions with
+`python auto-gen/prepare_schema_release.py --base-ref <base-commit> --check`.
 Mechanical validation and generated-file freshness belong in CI. Report check
 failures accurately and distinguish automated checks from visual or scientific review.
 
@@ -48,6 +57,11 @@ failures accurately and distinguish automated checks from visual or scientific r
   names, descriptions, units, and required fields agree. Flag consequential
   inconsistencies and unsupported claims with evidence; refer uncertain domain
   judgments to a maintainer or domain expert.
+- The version classifier is intentionally conservative: unknown compatibility,
+  complex validation changes, and substantive description changes require a major
+  bump. Presentation annotations can receive a patch; provable simple relaxations
+  can receive a minor. Review semantic/units changes that code cannot establish;
+  do not lower an uncertain major bump merely to reduce version churn.
 - Check that source changes, metadata, generated pages, download links, and ORKG
   references describe the same process and release. Flag generation behavior that
   can publish an incomplete catalog or mislabel the latest version. CI handles

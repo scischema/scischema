@@ -1,5 +1,6 @@
 import argparse
 import csv
+import io
 import json
 import re
 import subprocess
@@ -67,8 +68,8 @@ def table_rows(schema: dict) -> str:
     return "\n".join(rows)
 
 
-def load_metadata() -> list[dict]:
-    with METADATA_FILE.open("r", encoding="utf-8-sig", newline="") as f:
+def parse_metadata(text: str, require_version: bool = True) -> list[dict]:
+    with io.StringIO(text.lstrip("\ufeff"), newline="") as f:
         reader = csv.DictReader(f, strict=True)
         if (reader.fieldnames is None
                 or len(reader.fieldnames) != len(METADATA_COLUMNS)
@@ -80,12 +81,16 @@ def load_metadata() -> list[dict]:
                 raise ValueError(f"CSV line {reader.line_num}: wrong number of columns")
             row = {key: value.strip() for key, value in row.items()}
             for key in METADATA_COLUMNS:
-                if key != "orkg_url" and not row[key]:
+                if key != "orkg_url" and (key != "version" or require_version) and not row[key]:
                     raise ValueError(f"CSV line {reader.line_num}: {key} is required")
             metadata.append(row)
         if not metadata:
             raise ValueError("Metadata must contain at least one schema")
         return metadata
+
+
+def load_metadata() -> list[dict]:
+    return parse_metadata(METADATA_FILE.read_text(encoding="utf-8-sig"))
 
 
 def validate_version(version: str) -> str:
