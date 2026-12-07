@@ -2,6 +2,8 @@
 
 SciSchema publishes scientific process schemas and a static catalog under CC BY 4.0.
 Read CONTRIBUTING.md before preparing or reviewing a schema contribution.
+See [the release reference](docs/schema-release-guide.md) for format details,
+local checks, versioning policy, automation recovery, and maintainer setup.
 
 ## Role and authority
 
