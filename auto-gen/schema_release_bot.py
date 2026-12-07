@@ -313,10 +313,15 @@ def run(api, root, event, event_name):
                 api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
             if eligible_source(api, source, default_branch):
                 candidates[number] = source
-        except HTTPError as error:
+        except Exception as error:
             # A deleted/unavailable source must not leave a mergeable release.
-            api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
-            errors.append(f"PR #{number}: source could not be inspected ({error.code})")
+            # Transport errors (including timeouts), malformed responses, and
+            # cleanup failures are isolated to this source, just like HTTP errors.
+            try:
+                api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
+            except Exception as cleanup_error:
+                errors.append(f"PR #{number}: could not close prepared PR: {cleanup_error}")
+            errors.append(f"PR #{number}: source could not be inspected or reconciled: {error}")
     requested = event.get("inputs", {}).get("pull_request_number")
     if requested:
         if not re.fullmatch(r"[1-9][0-9]*", requested):

@@ -15,6 +15,7 @@ COMPLEX = {
     "anyOf", "oneOf", "not", "if", "then", "else", "contains", "dependentSchemas",
     "dependencies", "patternProperties", "unevaluatedProperties", "unevaluatedItems",
 }
+REFERENCES = {"$ref", "$dynamicRef", "$recursiveRef"}
 LEVELS = {"none": 0, "patch": 1, "minor": 2, "major": 3}
 MISSING = object()
 
@@ -67,6 +68,12 @@ def has_complex(schema):
     )
 
 
+def has_references(schema):
+    return isinstance(schema, dict) and (
+        bool(REFERENCES.intersection(schema)) or any(has_references(node) for _, node in children(schema))
+    )
+
+
 def changed_descriptions(old, new, path=""):
     if not isinstance(old, dict) or not isinstance(new, dict):
         return []
@@ -84,6 +91,14 @@ def classify(old, new):
     old, new = content(old), content(new)
     if canonical(old) == canonical(new):
         return {"bump": "none", "reasons": ["Schema content is unchanged (formatting/bookkeeping ignored)"]}
+    # References can target arbitrary locations, including schema-valued data
+    # inside examples. Do not discard annotations before accounting for them.
+    # Without resolving the entire reference graph, even annotation edits are
+    # uncertain. Keep them on the agreed conservative major-version path.
+    if has_references(old) or has_references(new):
+        return {"bump": "major", "reasons": [
+            "Conservative fallback: references may target changed annotations or other schema content"
+        ]}
     semantic = changed_descriptions(old, new)
     if semantic:
         return {"bump": "major", "reasons": semantic}

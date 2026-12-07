@@ -59,7 +59,9 @@ failures accurately and distinguish automated checks from visual or scientific r
   judgments to a maintainer or domain expert.
 - The version classifier is intentionally conservative: unknown compatibility,
   complex validation changes, and substantive description changes require a major
-  bump. Presentation annotations can receive a patch; provable simple relaxations
+  bump. Reference-bearing schemas also require a major bump for annotation edits,
+  because references can target schema-valued annotation data. Presentation
+  annotations without references can receive a patch; provable simple relaxations
   can receive a minor. Review semantic/units changes that code cannot establish;
   do not lower an uncertain major bump merely to reduce version churn.
 - Check that source changes, metadata, generated pages, download links, and ORKG

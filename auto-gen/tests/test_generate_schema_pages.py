@@ -109,6 +109,10 @@ class CatalogTests(unittest.TestCase):
             ("nonstandard JSON", lambda: (self.source / "pcr.json").write_text('{"x":NaN}')),
             ("overflowing JSON number", lambda: (self.source / "pcr.json").write_text(
                 json.dumps(self.schema)[:-1] + ', "maximum":1e999}')),
+            ("lossy JSON number", lambda: (self.source / "pcr.json").write_text(
+                json.dumps(self.schema)[:-1] + ', "const":9007199254740993.0}')),
+            ("underflowing JSON number", lambda: (self.source / "pcr.json").write_text(
+                json.dumps(self.schema)[:-1] + ', "minimum":1e-999}')),
             ("missing metadata", lambda: (self.source / "unlisted.json").write_text("{}")),
         )
         for name, mutate in cases:

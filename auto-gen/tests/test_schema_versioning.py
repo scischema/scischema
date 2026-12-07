@@ -1,10 +1,11 @@
 from copy import deepcopy
+from decimal import Decimal
 import json
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import prepare_schema_release as release
@@ -48,11 +49,32 @@ class CompatibilityTests(unittest.TestCase):
             self.assertIn("Conservative fallback", classify(old, new)["reasons"][0])
 
     def test_annotation_patch_and_meaning_change_major(self):
-        old = {**self.schema, "description": "Temperature in Celsius.", "$ref": "#/properties/x"}
+        old = {**self.schema, "description": "Temperature in Celsius."}
         for extra, expected in (({"title": "Better title"}, "patch"),
                                 ({"examples": [{"x": 1}]}, "patch"),
                                 ({"description": "Temperature in Kelvin."}, "major")):
             self.assertEqual(classify(old, {**old, **extra})["bump"], expected)
+
+    def test_reference_into_annotation_cannot_hide_a_breaking_change(self):
+        old = {"type": "object", "properties": {"x": {"$ref": "#/examples/0"}},
+               "examples": [{"type": "string"}]}
+        new = {**old, "examples": [{"type": "number"}]}
+        validator = release.Draft202012Validator
+        self.assertTrue(validator(old).is_valid({"x": "previously valid"}))
+        self.assertFalse(validator(new).is_valid({"x": "previously valid"}))
+        self.assertEqual(classify(old, new)["bump"], "major")
+
+    def test_reference_annotations_use_major_fallback_at_nested_schema_positions(self):
+        for keyword in ("$ref", "$dynamicRef", "$recursiveRef"):
+            for position in ("properties", "$defs", "allOf", "items"):
+                with self.subTest(keyword=keyword, position=position):
+                    node = {keyword: "#/examples/0"}
+                    value = ({"x": node} if position in {"properties", "$defs"}
+                             else [node] if position == "allOf" else node)
+                    old = {position: value, "examples": [{"type": "string"}]}
+                    new = {**old, "examples": [{"type": "number"}]}
+                    self.assertEqual(classify(old, new)["bump"], "major")
+                    self.assertEqual(classify(old, deepcopy(old))["bump"], "none")
 
     def test_annotations_are_not_stripped_from_user_data(self):
         old = {"const": {"description": "a", "version": "1"}}
@@ -93,6 +115,15 @@ class ReleasePlanTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "--no-gpg-sign", "-m", "Published baseline")
         self.base = self.git("rev-parse", "HEAD")
+
+    def test_supported_numbers_keep_their_decimal_values_on_serialization(self):
+        for literal in ("0.1", "1.2300", "1e-10", "9007199254740993", "9007199254740992.0", "0e-999"):
+            with self.subTest(literal=literal):
+                raw = ('{"$schema":' + json.dumps(release.generator.SCHEMA_DRAFT)
+                       + ',"const":' + literal + '}').encode()
+                parsed = release.parse_schema(raw)
+                emitted = json.loads(json.dumps(parsed), parse_float=Decimal, parse_int=Decimal)
+                self.assertEqual(emitted["const"], Decimal(literal))
 
     def test_existing_catalog_is_not_released_again(self):
         self.publish_baseline()
@@ -183,6 +214,25 @@ class ReleasePlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite range"):
             release.plan_release(self.root, self.base)
         self.assertEqual(path.read_bytes(), before)
+
+    def test_title_only_release_rejects_lossy_numbers_without_rewriting_constraints(self):
+        self.publish_baseline()
+        path = self.source / "pcr.json"
+        # Model a previously published schema containing an exact JSON number
+        # that the old parser would silently round before serializing a patch.
+        for literal in ("9007199254740993.0", "0.10000000000000000001", "1e-999"):
+            with self.subTest(literal=literal):
+                raw = json.dumps(self.schema)[:-1] + ', "const":' + literal + '}'
+                path.write_text(raw, encoding="utf-8")
+                self.release().write_bytes(path.read_bytes())
+                self.git("add", ".")
+                self.git("commit", "--no-gpg-sign", "-m", "Published exact-number constraint")
+                base = self.git("rev-parse", "HEAD")
+                path.write_text(raw.replace('"title": "PCR"', '"title": "Better title"'), encoding="utf-8")
+                before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and ".git" not in p.parts}
+                with self.assertRaisesRegex(ValueError, "precision loss"):
+                    release.plan_release(self.root, base)
+                self.assertEqual(before, {p: p.read_bytes() for p in before})
 
     def test_complete_bot_run_prepares_once_and_retries_without_incrementing(self):
         self.publish_baseline()
@@ -358,6 +408,49 @@ class BotTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "source could not be inspected"):
                 bot.run(api, Path("."), {"repository": {"default_branch": "main"}}, "push")
         api.repo.assert_any_call("PATCH", "pulls/8", {"state": "closed"})
+
+    def test_source_transport_failure_does_not_stop_cleanup_or_other_contributions(self):
+        for failure in (URLError("temporary connection failure"), TimeoutError("socket timed out")):
+            for cleanup_fails in (False, True):
+                with self.subTest(failure=type(failure).__name__, cleanup_fails=cleanup_fails):
+                    api = unittest.mock.Mock(repository="scischema/scischema")
+                    def prepared(number):
+                        return {"number": number + 1, "state": "open", "head": {
+                                    "ref": bot.BRANCH_PREFIX + str(number), "sha": "b" * 40,
+                                    "repo": {"full_name": api.repository}},
+                                "user": {"login": "github-actions[bot]"}}
+                    source = {"number": 11, "state": "open", "head": {
+                                  "ref": "contribution", "sha": "a" * 40,
+                                  "repo": {"full_name": "someone/fork"}},
+                              "base": {"ref": "main", "repo": {"full_name": api.repository}}}
+                    failed_once = False
+                    def repo(method, path, body=None):
+                        nonlocal failed_once
+                        if method == "GET" and path == "pulls/7" and not failed_once:
+                            failed_once = True
+                            raise failure
+                        if method == "PATCH" and path == "pulls/8" and cleanup_fails:
+                            raise URLError("cleanup also failed")
+                        if method == "GET" and path == "pulls/9":
+                            return {**source, "number": 9, "state": "closed"}
+                        if method == "GET" and path == "pulls/11":
+                            return source
+                        return {}
+                    def pages(path):
+                        if path == "pulls?state=open":
+                            return [prepared(7), prepared(9), source]
+                        if path == "pulls/11/files":
+                            return []
+                        if path.startswith("pulls?state=all&head="):
+                            return []
+                        raise AssertionError(path)
+                    api.repo.side_effect, api.pages.side_effect = repo, pages
+                    with patch.object(bot, "snapshot", return_value=("d" * 40, {})):
+                        with self.assertRaisesRegex(ValueError, "source could not be inspected"):
+                            bot.run(api, Path("."), {"repository": {"default_branch": "main"}}, "push")
+                    api.repo.assert_any_call("PATCH", "pulls/8", {"state": "closed"})
+                    api.repo.assert_any_call("PATCH", "pulls/10", {"state": "closed"})
+                    api.pages.assert_any_call("pulls/11/files")
 
     def test_withdrawn_schema_inputs_close_prepared_pr_on_update_and_main_refresh(self):
         source = {"number": 7, "state": "open", "draft": False,

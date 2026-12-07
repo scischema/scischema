@@ -63,7 +63,7 @@ higher component increases (for example `1.2.3` becomes `2.0.0` for a major chan
 | Change | Automated decision |
 | --- | --- |
 | Formatting, key order, or root release bookkeeping only | No release; preserve the published source bytes |
-| Presentation annotations (`title`, `$comment`, `examples`) or description whitespace only | Patch |
+| Presentation annotations (`title`, `$comment`, `examples`) or description whitespace only, without schema references | Patch |
 | A supported simple change proven to continue accepting old valid data | Minor |
 | Breaking change or compatibility not established | Major |
 | Substantive description, units/meaning, unknown keyword, or dialect change | Major, with an explanation |
@@ -75,6 +75,10 @@ constrain previously accepted data and therefore receives a major bump.
 
 Validation changes involving references, composition, conditional/evaluation rules,
 or other unhandled behavior use the **conservative major-version fallback**.
+Schemas containing `$ref`, `$dynamicRef`, or `$recursiveRef` also use that fallback
+for annotation-only edits: a reference can target a schema-valued object inside
+an `examples` annotation. The classifier does not resolve the full reference graph
+to establish safety. Unchanged content still requires no release.
 Description edits beyond whitespace also use that fallback because code cannot
 establish that a scientific meaning or unit stayed the same. A harmless prose typo
 can therefore receive a major version; this is intentional rather than a claim
@@ -139,6 +143,11 @@ so their withdrawals cannot be missed. If an API/network
 failure leaves a branch without its corresponding bot PR, preparation refuses to
 overwrite that orphan; a maintainer should inspect/remove that unmerged preparation
 branch before retrying. Do not edit bot-owned preparation branches directly.
+Network failures while inspecting one source trigger an independent attempt to
+close its prepared PR and do not stop reconciliation of other contributions.
+The run reports failures, including failed cleanup attempts; inspect and retry
+the run when connectivity returns. A cleanup request can itself fail during an
+outage, so its successful completion must not be assumed.
 
 ## Validate and generate
 
@@ -166,6 +175,13 @@ Invalid JSON, invalid JSON Schemas, missing files, duplicate destinations, unsaf
 paths, version or `$id` mismatches, and attempts to overwrite releases fail the run
 with a nonzero exit code. Duplicate JSON keys and nonstandard constants such as
 `NaN` and numeric literals outside the supported finite range are rejected.
+Numeric tokens must also preserve their exact decimal value when parsed and
+serialized by Python's JSON implementation. Values such as `0.1` are supported;
+`9007199254740993.0`, `0.10000000000000000001`, and a nonzero value that underflows
+to zero are rejected with a precision-loss error before release files are written.
+An integer token such as `9007199254740993` retains arbitrary integer precision.
+If an existing published schema contains an unsupported number, preparation stops
+for maintainer review; it never silently rewrites that historical constraint.
 The release check also rejects extra versioned downloads that are neither in the
 merged baseline nor calculated for this release; do not add historical versions
 by hand. Automatic preparation rejects file renames, including renames from
