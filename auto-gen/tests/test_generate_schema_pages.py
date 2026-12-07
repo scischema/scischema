@@ -107,6 +107,8 @@ class CatalogTests(unittest.TestCase):
             ("invalid JSON", lambda: (self.source / "pcr.json").write_text("{")),
             ("duplicate JSON keys", lambda: (self.source / "pcr.json").write_text('{"a":1,"a":2}')),
             ("nonstandard JSON", lambda: (self.source / "pcr.json").write_text('{"x":NaN}')),
+            ("overflowing JSON number", lambda: (self.source / "pcr.json").write_text(
+                json.dumps(self.schema)[:-1] + ', "maximum":1e999}')),
             ("missing metadata", lambda: (self.source / "unlisted.json").write_text("{}")),
         )
         for name, mutate in cases:

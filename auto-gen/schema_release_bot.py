@@ -100,6 +100,10 @@ def check_contribution_files(files, baseline):
         return False
     for item in files:
         path = item["filename"]
+        if item["status"] == "renamed":
+            # Inspect both sides: renaming an immutable release to an otherwise
+            # allowed output path still withdraws the published download.
+            raise ValueError("Automatic preparation does not accept renamed files")
         if input_path(path):
             if item["status"] not in {"added", "modified"}:
                 raise ValueError("Automatic preparation does not delete or rename source schemas")
@@ -186,11 +190,36 @@ def existing_prepared(api, number):
     branch = BRANCH_PREFIX + str(number)
     values = api.pages(f"pulls?state=all&head={api.repository.split('/')[0]}:{quote(branch, safe='')}&sort=created&direction=desc")
     for pr in values:
-        if pr["head"]["ref"] == branch:
+        if (pr["head"]["ref"] == branch
+                and (pr["head"].get("repo") or {}).get("full_name") == api.repository):
             if pr["user"]["login"] != "github-actions[bot]":
                 raise ValueError("The prepared PR branch belongs to another author")
             return pr
     return None
+
+
+def prepared_source(api, pr):
+    """A branch name alone cannot establish bot ownership (especially on forks)."""
+    match = re.fullmatch(re.escape(BRANCH_PREFIX) + r"([1-9][0-9]*)", pr["head"]["ref"])
+    if (match and pr.get("user", {}).get("login") == "github-actions[bot]"
+            and (pr["head"].get("repo") or {}).get("full_name") == api.repository):
+        return int(match.group(1))
+    return None
+
+
+def eligible_source(api, source, default_branch):
+    return (source["state"] == "open" and not source.get("draft")
+            and (source["head"].get("repo") or {}).get("full_name") is not None
+            and source["base"]["ref"] == default_branch
+            and source["base"]["repo"]["full_name"] == api.repository
+            and prepared_source(api, source) is None)
+
+
+def assert_current_source(api, source, default_branch):
+    current = api.repo("GET", f"pulls/{source['number']}")
+    if (not eligible_source(api, current, default_branch)
+            or current["head"]["sha"] != source["head"]["sha"]):
+        raise ValueError("Source PR changed or was withdrawn during preparation; the next reconciliation will retry")
 
 
 def close_prepared(api, number):
@@ -208,8 +237,7 @@ def publish(api, root, source, plan, default_branch):
     if not changes:
         close_prepared(api, source["number"])
         return "No release changes remain; formatting/bookkeeping-only changes need no release."
-    if api.repo("GET", f"pulls/{source['number']}")["head"]["sha"] != source["head"]["sha"]:
-        raise ValueError("Source PR changed during preparation; the next event will retry")
+    assert_current_source(api, source, default_branch)
     if api.repo("GET", f"git/ref/heads/{quote(default_branch, safe='')}")["object"]["sha"] != plan["base_sha"]:
         raise ValueError("Main changed during preparation; rerun against the latest merged baseline")
     branch_ref = "git/ref/heads/" + quote(branch, safe="")
@@ -247,6 +275,9 @@ def publish(api, root, source, plan, default_branch):
     body = (marker + f"\n\nPrepared from https://github.com/{api.repository}/pull/{source['number']}. "
             "Review and merge **this prepared PR**; the input PR is not the release.\n\n"
             + summary_markdown(plan))
+    # Data/API work may take time. Do not reopen a withdrawn contribution merely
+    # because its commit SHA stayed the same while it was closed or made a draft.
+    assert_current_source(api, source, default_branch)
     if previous and not previous.get("merged_at"):
         prepared = api.repo("PATCH", f"pulls/{previous['number']}", {"body": body, "state": "open"})
     else:
@@ -257,41 +288,59 @@ def publish(api, root, source, plan, default_branch):
     api.repo("POST", "actions/workflows/schema-ci.yml/dispatches", {
         "ref": branch, "inputs": {"version_base_sha": plan["base_sha"]},
     })
+    assert_current_source(api, source, default_branch)
     return f"Prepared PR: {prepared['html_url']}"
 
 
 def run(api, root, event, event_name):
     default_branch = event["repository"]["default_branch"]
-    event_pr = event.get("pull_request")
-    if event_pr and event_pr["head"]["ref"].startswith(BRANCH_PREFIX):
-        marker = MARKER.search(event_pr.get("body") or "")
-        if event.get("action") == "closed" and event_pr.get("merged") and marker:
-            source = api.repo("GET", "pulls/" + marker.group(1))
-            if (event_pr["user"]["login"] == "github-actions[bot]"
-                    and source["head"]["sha"] == marker.group(2) and source["state"] == "open"):
-                api.repo("PATCH", f"pulls/{source['number']}", {"state": "closed"})
-        return ["Prepared PR event: no recursive release preparation."]
-    if event_pr and event.get("action") == "closed":
-        close_prepared(api, event_pr["number"])
-        return ["Source closed; any unmerged prepared PR was closed."]
+    # Concurrency can replace a pending event even with cancel-in-progress:false.
+    # Every surviving run reconciles repository state, not just its trigger PR.
+    # In particular, closed sources no longer occur in the open-PR listing.
+    open_prs = api.pages("pulls?state=open")
+    candidates = {pr["number"]: pr for pr in open_prs if prepared_source(api, pr) is None}
+    messages, errors = [], []
+    for prepared in open_prs:
+        number = prepared_source(api, prepared)
+        if number is None:
+            continue
+        try:
+            source = api.repo("GET", f"pulls/{number}")
+            marker = MARKER.search(prepared.get("body") or "")
+            if (not eligible_source(api, source, default_branch) or not marker
+                    or int(marker.group(1)) != number or marker.group(2) != source["head"]["sha"]
+                    or marker.group(3) != prepared["head"]["sha"]):
+                api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
+            if eligible_source(api, source, default_branch):
+                candidates[number] = source
+        except HTTPError as error:
+            # A deleted/unavailable source must not leave a mergeable release.
+            api.repo("PATCH", f"pulls/{prepared['number']}", {"state": "closed"})
+            errors.append(f"PR #{number}: source could not be inspected ({error.code})")
     requested = event.get("inputs", {}).get("pull_request_number")
-    if event_pr:
-        candidates = [api.repo("GET", f"pulls/{event_pr['number']}")]
-    elif requested:
-        candidates = [api.repo("GET", f"pulls/{int(requested)}")]
-    else:
-        candidates = api.pages("pulls?state=open")
+    if requested:
+        if not re.fullmatch(r"[1-9][0-9]*", requested):
+            raise ValueError("pull_request_number must be a positive PR number")
+        source = api.repo("GET", f"pulls/{requested}")
+        candidates[source["number"]] = source
     baseline_snapshot = snapshot(root, "HEAD")
     base_sha, baseline = baseline_snapshot
     origins = {base_sha: baseline}
-    messages = []
-    errors = []
-    for source in candidates:
-        if source["head"]["ref"].startswith(BRANCH_PREFIX) or source["state"] != "open" or source.get("draft"):
-            continue
-        if source["base"]["ref"] != default_branch or source["base"]["repo"]["full_name"] != api.repository:
-            continue
+    for number in sorted(candidates):
         try:
+            source = api.repo("GET", f"pulls/{number}")
+            if not eligible_source(api, source, default_branch):
+                close_prepared(api, number)
+                continue
+            previous = existing_prepared(api, number)
+            marker = MARKER.search((previous or {}).get("body") or "")
+            if (previous and previous.get("merged_at") and marker
+                    and int(marker.group(1)) == number and marker.group(2) == source["head"]["sha"]
+                    and marker.group(3) == previous["head"]["sha"]):
+                # Recover if the prepared PR's merge event was superseded too.
+                api.repo("PATCH", f"pulls/{number}", {"state": "closed"})
+                messages.append(f"Contribution #{number} was released; closed its input PR.")
+                continue
             files = api.pages(f"pulls/{source['number']}/files")
             if not check_contribution_files(files, baseline):
                 # The contributor may have withdrawn inputs after a prepared PR
@@ -308,8 +357,11 @@ def run(api, root, event, event_name):
             plan = plan_release(root, base_sha, candidate_files=candidate, baseline_snapshot=baseline_snapshot)
             messages.append(publish(api, root, source, plan, default_branch))
         except Exception as error:
-            close_prepared(api, source["number"])
-            errors.append(f"PR #{source['number']}: {error}")
+            try:
+                close_prepared(api, number)
+            except Exception as cleanup_error:
+                errors.append(f"PR #{number}: could not close prepared PR: {cleanup_error}")
+            errors.append(f"PR #{number}: {error}")
     if errors:
         raise ValueError("\n".join(messages + errors))
     return messages or ["No open schema-only contributions need preparation."]

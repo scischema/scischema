@@ -4,19 +4,20 @@ on:
   pull_request_target:
     # A full reversion removes schema paths from the PR diff. Reconcile every
     # update so withdrawing inputs can close an older prepared release PR.
-    types: [opened, synchronize, reopened, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: 'Optional contribution PR number; empty refreshes all open schema contributions'
+        description: 'Optional contribution PR to include; every run also reconciles all open contributions'
         required: false
         type: string
 
 permissions: {}
 
-# Serialize writers, including main updates, without cancelling a partially published PR.
+# Serialize writers without cancelling a partially published PR. Pending events
+# can be replaced; the bot reconciles ALL sources and open prepared PRs each run.
 concurrency:
   group: schema-release-preparation
   cancel-in-progress: false

@@ -162,6 +162,28 @@ class ReleasePlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "migration"):
             release.plan_release(self.root, self.base)
 
+    def test_unplanned_release_cannot_be_smuggled_into_the_history(self):
+        self.publish_baseline()
+        extra = self.release("0.9.0")
+        extra.parent.mkdir()
+        extra.write_text('{"title":"Unreviewed historical release"}')
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                if committed:
+                    self.git("add", ".")
+                    self.git("commit", "--no-gpg-sign", "-m", "Fabricated release")
+                with self.assertRaisesRegex(ValueError, "Unplanned versioned release"):
+                    release.plan_release(self.root, self.base)
+
+    def test_preparation_rejects_overflowing_numbers_without_writes(self):
+        self.publish_baseline()
+        path = self.source / "pcr.json"
+        path.write_text(json.dumps(self.schema)[:-1] + ', "maximum":1e999}')
+        before = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "finite range"):
+            release.plan_release(self.root, self.base)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_complete_bot_run_prepares_once_and_retries_without_incrementing(self):
         self.publish_baseline()
         before = (self.source / "pcr.json").read_bytes()
@@ -178,6 +200,8 @@ class ReleasePlanTests(unittest.TestCase):
         api.repository = "scischema/scischema"
         state = {"prepared": None, "head": None, "commits": 0, "tree": None}
         def pages(path):
+            if path == "pulls?state=open":
+                return [source] + ([state["prepared"]] if state["prepared"] else [])
             if path == "pulls/7/files":
                 return [{"filename": p, "status": "modified"} for p in paths]
             return [state["prepared"]] if state["prepared"] else []
@@ -209,7 +233,9 @@ class ReleasePlanTests(unittest.TestCase):
             if path == "git/refs":
                 state["head"] = body["sha"]
             if path == "pulls":
-                state["prepared"] = {**body, "number": 8, "state": "open", "head": {"ref": bot.BRANCH_PREFIX + "7"},
+                state["prepared"] = {**body, "number": 8, "state": "open", "head": {
+                                        "ref": bot.BRANCH_PREFIX + "7", "sha": "c" * 40,
+                                        "repo": {"full_name": api.repository}},
                                      "user": {"login": "github-actions[bot]"}, "html_url": "https://github.com/scischema/scischema/pull/8"}
                 return state["prepared"]
             if path == "pulls/8":
@@ -243,11 +269,102 @@ class ReleasePlanTests(unittest.TestCase):
 
 
 class BotTests(unittest.TestCase):
+    def test_every_event_reconciles_other_sources_and_orphaned_prepared_prs(self):
+        """The triggering event may replace a different PR's pending update/close."""
+        source = {"number": 7, "state": "open", "draft": False,
+                  "head": {"ref": "contribution", "sha": "a" * 40, "repo": {"full_name": "someone/fork"}},
+                  "base": {"ref": "main", "repo": {"full_name": "scischema/scischema"}}}
+        prepared = {"number": 8, "state": "open", "head": {
+                        "ref": bot.BRANCH_PREFIX + "7", "sha": "b" * 40,
+                        "repo": {"full_name": "scischema/scischema"}},
+                    "user": {"login": "github-actions[bot]"},
+                    "body": f"<!-- scischema-release source=7 head={'a' * 40} prepared={'b' * 40} -->"}
+        unrelated = {**source, "number": 9}
+        for state in ("closed", "draft", "retargeted", "updated", "withdrawn"):
+            for event_name in ("pull_request_target", "push", "workflow_dispatch"):
+                with self.subTest(state=state, event=event_name):
+                    current = deepcopy(source)
+                    if state == "closed":
+                        current["state"] = "closed"
+                    elif state == "draft":
+                        current["draft"] = True
+                    elif state == "retargeted":
+                        current["base"]["ref"] = "other"
+                    elif state == "updated":
+                        current["head"]["sha"] = "c" * 40
+                    api = unittest.mock.Mock(repository="scischema/scischema")
+                    def pages(path):
+                        if path == "pulls?state=open":
+                            return [prepared, unrelated] + ([current] if state != "closed" else [])
+                        if path.startswith("pulls?state=all&head="):
+                            return [prepared] if "pr-7" in path else []
+                        if path.endswith("/files"):
+                            return ([{"filename": release.SOURCE_PREFIX + "pcr.json", "status": "modified"}]
+                                    if path == "pulls/7/files" and state == "updated" else [])
+                        raise AssertionError(path)
+                    def repo(method, path, body=None):
+                        if path == "pulls/7" and method == "GET":
+                            return current
+                        if path == "pulls/9" and method == "GET":
+                            return unrelated
+                        if path.startswith("compare/"):
+                            return {"merge_base_commit": {"sha": "d" * 40}}
+                        return {}
+                    api.pages.side_effect, api.repo.side_effect = pages, repo
+                    event = {"repository": {"default_branch": "main"}}
+                    if event_name == "pull_request_target":
+                        event.update(action="synchronize", pull_request=unrelated)
+                    elif event_name == "workflow_dispatch":
+                        event["inputs"] = {"pull_request_number": "9"}
+                    with patch.object(bot, "snapshot", return_value=("d" * 40, {})), \
+                         patch.object(bot, "fetch_inputs", return_value={}), \
+                         patch.object(bot, "merge_inputs", return_value={}), \
+                         patch.object(bot, "plan_release", return_value={}), \
+                         patch.object(bot, "publish", return_value="prepared") as publish:
+                        bot.run(api, Path("."), event, event_name)
+                    api.repo.assert_any_call("PATCH", "pulls/8", {"state": "closed"})
+                    if state == "updated":
+                        self.assertEqual(publish.call_args.args[2]["number"], 7)
+                    else:
+                        publish.assert_not_called()
+
+    def test_fork_branch_name_cannot_impersonate_a_prepared_pr(self):
+        api = unittest.mock.Mock(repository="scischema/scischema")
+        source = {"number": 7, "state": "open", "draft": False,
+                  "head": {"ref": bot.BRANCH_PREFIX + "1", "sha": "a" * 40,
+                           "repo": {"full_name": "someone/fork"}},
+                  "user": {"login": "someone"},
+                  "base": {"ref": "main", "repo": {"full_name": "scischema/scischema"}}}
+        api.repo.return_value = source
+        api.pages.side_effect = lambda path: [source] if path == "pulls?state=open" else []
+        event = {"repository": {"default_branch": "main"}, "pull_request": source, "action": "opened"}
+        with patch.object(bot, "snapshot", return_value=("b" * 40, {})):
+            bot.run(api, Path("."), event, "pull_request_target")
+        api.pages.assert_any_call("pulls/7/files")
+
+    def test_unavailable_source_closes_prepared_pr_and_reports_failure(self):
+        api = unittest.mock.Mock(repository="scischema/scischema")
+        prepared = {"number": 8, "state": "open", "head": {
+                        "ref": bot.BRANCH_PREFIX + "7", "sha": "b" * 40,
+                        "repo": {"full_name": api.repository}},
+                    "user": {"login": "github-actions[bot]"}}
+        api.pages.return_value = [prepared]
+        def repo(method, path, body=None):
+            if method == "GET" and path == "pulls/7":
+                raise HTTPError("https://api.github.com/", 404, "not found", {}, None)
+            return {}
+        api.repo.side_effect = repo
+        with patch.object(bot, "snapshot", return_value=("d" * 40, {})):
+            with self.assertRaisesRegex(ValueError, "source could not be inspected"):
+                bot.run(api, Path("."), {"repository": {"default_branch": "main"}}, "push")
+        api.repo.assert_any_call("PATCH", "pulls/8", {"state": "closed"})
+
     def test_withdrawn_schema_inputs_close_prepared_pr_on_update_and_main_refresh(self):
         source = {"number": 7, "state": "open", "draft": False,
-                  "head": {"ref": "contribution", "sha": "a" * 40},
+                  "head": {"ref": "contribution", "sha": "a" * 40, "repo": {"full_name": "someone/fork"}},
                   "base": {"ref": "main", "repo": {"full_name": "scischema/scischema"}}}
-        prepared = {"number": 8, "state": "open", "head": {"ref": bot.BRANCH_PREFIX + "7"},
+        prepared = {"number": 8, "state": "open", "head": {"ref": bot.BRANCH_PREFIX + "7",
+                                                             "repo": {"full_name": "scischema/scischema"}},
                     "user": {"login": "github-actions[bot]"}}
         for event_name in ("pull_request_target", "push"):
             for remaining in ([], [{"filename": "README.md", "status": "modified"}]):
@@ -327,6 +444,8 @@ class BotTests(unittest.TestCase):
         self.assertTrue(bot.check_contribution_files([source], {}))
         for extra in ({"filename": ".github/workflows/evil.yml", "status": "added"},
                       {"filename": "auto-gen/schema-json/pcr.json", "status": "removed"},
+                      {"filename": "schemas/biology/pcr/master-schema.json", "status": "renamed",
+                       "previous_filename": "schemas/biology/pcr/1.0.0/master-schema.json"},
                       {"filename": "schemas/biology/pcr/1.0.0/master-schema.json", "status": "modified"}):
             with self.assertRaises(ValueError):
                 bot.check_contribution_files([source, extra], {"schemas/biology/pcr/1.0.0/master-schema.json": b"{}"})
@@ -339,26 +458,41 @@ class BotTests(unittest.TestCase):
             bot.fetch_inputs(api, pr, [])
         self.assertEqual(api.call.call_count, 1)
 
-    def test_prepared_pr_events_do_not_recurse_and_close_only_matching_source(self):
-        api = unittest.mock.Mock()
-        source = {"number": 1, "head": {"sha": "a" * 40}, "state": "open"}
-        api.repo.return_value = source
-        event = {"repository": {"default_branch": "main"}, "action": "closed", "pull_request": {
-            "head": {"ref": bot.BRANCH_PREFIX + "1"}, "merged": True,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"<!-- scischema-release source=1 head={'a' * 40} prepared={'b' * 40} -->"}}
-        bot.run(api, Path("."), event, "pull_request_target")
-        api.repo.assert_any_call("PATCH", "pulls/1", {"state": "closed"})
-        api.reset_mock()
-        source["head"]["sha"] = "c" * 40
-        bot.run(api, Path("."), event, "pull_request_target")
-        self.assertEqual(api.repo.call_count, 1)
+    def test_superseded_merge_event_closes_only_matching_source(self):
+        for matching in (True, False):
+            with self.subTest(matching=matching):
+                api = unittest.mock.Mock(repository="scischema/scischema")
+                source = {"number": 1, "head": {"ref": "contribution", "sha": ("a" if matching else "c") * 40,
+                                               "repo": {"full_name": "someone/fork"}}, "state": "open",
+                          "base": {"ref": "main", "repo": {"full_name": api.repository}}}
+                previous = {"number": 2, "state": "closed", "merged_at": "2026-12-07T12:00:00Z",
+                            "head": {"ref": bot.BRANCH_PREFIX + "1", "sha": "b" * 40,
+                                     "repo": {"full_name": api.repository}},
+                            "user": {"login": "github-actions[bot]"},
+                            "body": f"<!-- scischema-release source=1 head={'a' * 40} prepared={'b' * 40} -->"}
+                api.repo.return_value = source
+                def pages(path):
+                    if path == "pulls?state=open":
+                        return [source]
+                    if path.startswith("pulls?state=all&head="):
+                        return [previous]
+                    return []
+                api.pages.side_effect = pages
+                event = {"repository": {"default_branch": "main"}}
+                with patch.object(bot, "snapshot", return_value=("d" * 40, {})):
+                    bot.run(api, Path("."), event, "push")
+                closed = unittest.mock.call("PATCH", "pulls/1", {"state": "closed"})
+                self.assertEqual(closed in api.repo.call_args_list, matching)
+                if matching:
+                    self.assertFalse(any(call.args[0].endswith("/files") for call in api.pages.call_args_list))
 
     def test_publish_uses_bot_pr_and_dispatches_ci_without_merge(self):
         api = unittest.mock.Mock()
         api.repository = "scischema/scischema"
         api.pages.return_value = []
-        source = {"number": 7, "head": {"sha": "a" * 40}}
+        source = {"number": 7, "state": "open", "head": {"ref": "contribution", "sha": "a" * 40,
+                                                         "repo": {"full_name": "someone/fork"}},
+                  "base": {"ref": "main", "repo": {"full_name": api.repository}}}
         plan = {"base_sha": "b" * 40, "baseline": {}, "outputs": {release.METADATA: b"data"}, "summary": []}
         def respond(method, path, body=None):
             if path == "pulls/7":
@@ -383,6 +517,51 @@ class BotTests(unittest.TestCase):
         writes = [call for call in api.repo.call_args_list if call.args[0] != "GET"]
         self.assertFalse(any("merge" in call.args[1] or "reviews" in call.args[1] for call in writes))
         self.assertTrue(any(call.args[:2] == ("POST", "pulls") for call in writes))
+
+    def test_publication_stops_if_source_is_withdrawn_or_retargeted(self):
+        source = {"number": 7, "state": "open", "head": {"ref": "contribution", "sha": "a" * 40,
+                                                         "repo": {"full_name": "someone/fork"}},
+                  "base": {"ref": "main", "repo": {"full_name": "scischema/scischema"}}}
+        plan = {"base_sha": "b" * 40, "baseline": {}, "outputs": {release.METADATA: b"data"}, "summary": []}
+        for withdrawal in ("closed", "draft", "retargeted", "deleted_fork", "new_commit"):
+            for during_tree_write in (False, True):
+                with self.subTest(withdrawal=withdrawal, during_tree_write=during_tree_write):
+                    api = unittest.mock.Mock(repository="scischema/scischema")
+                    api.pages.return_value = []
+                    current = deepcopy(source)
+                    def withdraw():
+                        if withdrawal == "closed":
+                            current["state"] = "closed"
+                        elif withdrawal == "draft":
+                            current["draft"] = True
+                        elif withdrawal == "retargeted":
+                            current["base"]["ref"] = "other"
+                        elif withdrawal == "deleted_fork":
+                            current["head"]["repo"] = None
+                        else:
+                            current["head"]["sha"] = "d" * 40
+                    if not during_tree_write:
+                        withdraw()
+                    def repo(method, path, body=None):
+                        if path == "pulls/7":
+                            return current
+                        if path == "git/ref/heads/main":
+                            return {"object": {"sha": plan["base_sha"]}}
+                        if method == "GET" and path.startswith("git/ref/heads/"):
+                            raise HTTPError("https://api.github.com/", 404, "not found", {}, None)
+                        if path.startswith("git/commits/"):
+                            return {"tree": {"sha": "basetree"}}
+                        if path == "git/trees":
+                            withdraw()
+                            return {"sha": "newtree"}
+                        if path == "git/commits":
+                            return {"sha": "c" * 40}
+                        return {}
+                    api.repo.side_effect = repo
+                    with self.assertRaisesRegex(ValueError, "withdrawn"):
+                        bot.publish(api, Path("."), source, plan, "main")
+                    self.assertFalse(any(call.args[:2] == ("POST", "pulls") for call in api.repo.call_args_list))
+                    self.assertFalse(any("dispatches" in call.args[1] for call in api.repo.call_args_list))
 
 
 if __name__ == "__main__":

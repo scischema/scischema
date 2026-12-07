@@ -33,7 +33,7 @@ def snapshot(root, ref):
 
 def parse_schema(raw):
     schema = json.loads(raw.decode("utf-8"), object_pairs_hook=generator.unique_json_object,
-                        parse_constant=generator.reject_json_constant)
+                        parse_constant=generator.reject_json_constant, parse_float=generator.finite_json_float)
     if not isinstance(schema, dict) or schema.get("$schema") != generator.SCHEMA_DRAFT:
         raise ValueError(f"Process schema must declare {generator.SCHEMA_DRAFT}; new standards need validator support first")
     Draft202012Validator.check_schema(schema)
@@ -136,6 +136,15 @@ def plan_release(root, base_ref, candidate_files=None, baseline_snapshot=None):
             metadata, schemas = generator.validate_inputs()
             outputs.update({str(path.relative_to(staging)).replace("\\", "/"): raw
                             for path, raw in generator.expected_outputs(metadata, schemas).items()})
+    if candidate_files is None:
+        # A fabricated historical download must not become an immutable release
+        # merely because it was committed alongside a correctly prepared schema.
+        for path in (root / "schemas").rglob("master-schema.json"):
+            relative = path.relative_to(root).as_posix()
+            parts = relative.split("/")
+            if (len(parts) == 5 and generator.VERSION_RE.fullmatch(parts[3])
+                    and relative not in baseline and relative not in outputs):
+                raise ValueError(f"Unplanned versioned release: {relative}; keep only releases calculated from the baseline")
     return {"base_sha": sha, "outputs": outputs, "summary": summary, "baseline": baseline}
 
 

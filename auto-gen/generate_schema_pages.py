@@ -2,6 +2,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -415,6 +416,13 @@ def reject_json_constant(value: str) -> None:
     raise ValueError(f"Invalid JSON constant: {value}")
 
 
+def finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"JSON number exceeds the supported finite range: {value}")
+    return number
+
+
 def validate_inputs() -> tuple[list[dict], list[dict]]:
     """Preflight the whole catalog before generating any files."""
     metadata = load_metadata()
@@ -452,6 +460,7 @@ def validate_inputs() -> tuple[list[dict], list[dict]]:
                 source_json.read_text(encoding="utf-8"),
                 object_pairs_hook=unique_json_object,
                 parse_constant=reject_json_constant,
+                parse_float=finite_json_float,
             )
             if not isinstance(schema, dict) or schema.get("$schema") != SCHEMA_DRAFT:
                 raise ValueError(f"Schema must be an object declaring $schema: {SCHEMA_DRAFT}")

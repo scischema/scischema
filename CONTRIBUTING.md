@@ -114,11 +114,18 @@ corrections; the bot refreshes its prepared branch. Repeated preparation does no
 increment the number again. Updates to `main` refresh open contributions; conflicts
 with another merged change stop preparation rather than silently reverting it.
 Review decisions appear in the prepared PR body and links appear in the workflow
-summary. Closing an input PR closes its unmerged prepared PR. Withdrawing all
-schema JSON/CSV changes also closes that prepared PR, even if the input PR stays
-open with unrelated changes. PR code updates trigger reconciliation so a complete
-reversion cannot be missed by a path filter. Merging a prepared
-PR closes its input PR if no newer input commits have appeared. The bot never
+summary. Closing an input PR, making it a draft, or retargeting it away from
+`main` closes its unmerged prepared PR. Withdrawing all schema JSON/CSV changes
+also closes that prepared PR, even if the input PR stays open with unrelated
+changes. Every preparation run reconciles all open contributions and bot-owned
+prepared PRs against the current source state. It does not depend on receiving
+each individual event: GitHub's shared concurrency queue can replace a pending
+run even with `cancel-in-progress: false`. Draft/base changes and full reversions
+trigger reconciliation without a path filter. The bot rechecks source state
+during publication and closes obsolete prepared PRs before rebuilding them.
+Merging a prepared PR closes its input PR if no newer input commits have
+appeared; subsequent runs also recover this closure if the merge event was
+superseded. The bot never
 approves, merges, enables auto-merge, or bypasses the maintainer rule.
 Its API client also rejects review/approval, merge, auto-merge, and unlisted write
 operations before making a network request. This is an application guard, not a
@@ -126,8 +133,9 @@ separate GitHub credential permission: GitHub bundles PR creation and approval
 under the same write capability. Required Code Owner review remains the independent
 GitHub enforcement that only the maintainer's approval satisfies the merge rule.
 
-For a retry, run **Prepare schema release PR** in Actions with the input PR number,
-or leave the input empty to refresh all open contributions. If an API/network
+For a retry, run **Prepare schema release PR** in Actions. The optional input PR
+number includes that PR explicitly; all runs also reconcile other contributions
+so their withdrawals cannot be missed. If an API/network
 failure leaves a branch without its corresponding bot PR, preparation refuses to
 overwrite that orphan; a maintainer should inspect/remove that unmerged preparation
 branch before retrying. Do not edit bot-owned preparation branches directly.
@@ -157,7 +165,12 @@ The generator validates all metadata and source schemas before writing output.
 Invalid JSON, invalid JSON Schemas, missing files, duplicate destinations, unsafe
 paths, version or `$id` mismatches, and attempts to overwrite releases fail the run
 with a nonzero exit code. Duplicate JSON keys and nonstandard constants such as
-`NaN` are rejected. Validation runs offline and does not check remote URL
+`NaN` and numeric literals outside the supported finite range are rejected.
+The release check also rejects extra versioned downloads that are neither in the
+merged baseline nor calculated for this release; do not add historical versions
+by hand. Automatic preparation rejects file renames, including renames from
+immutable releases into generated output paths.
+Validation runs offline and does not check remote URL
 availability or prove scientific correctness or backward compatibility.
 
 Generation creates or updates:
