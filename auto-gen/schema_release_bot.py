@@ -27,6 +27,32 @@ MARKER = re.compile(r"<!-- scischema-release source=(\d+) head=([0-9a-f]{40}) pr
 MAX_FILE_BYTES = 2_000_000
 
 
+def validate_write(method, path, body):
+    """Allow only preparation operations; block reviews, merges and auto-merge.
+
+    This application guard does not change GitHub's bundled token permissions.
+    Required human Code Owner review is enforced separately by the branch ruleset.
+    """
+    body = body or {}
+    allowed = (
+        (method == "POST" and path in {"git/trees", "git/commits"})
+        or (method == "POST" and path == "git/refs"
+            and bool(re.fullmatch(r"refs/heads/codex/schema-release/pr-[1-9][0-9]*", body.get("ref", ""))))
+        or (method == "PATCH"
+            and bool(re.fullmatch(r"git/refs/heads/codex(?:/|%2F)schema-release(?:/|%2F)pr-[1-9][0-9]*", path))
+            and body.get("force") is False)
+        or (method == "POST" and path == "pulls"
+            and set(body) <= {"head", "base", "title", "body"}
+            and bool(re.fullmatch(r"codex/schema-release/pr-[1-9][0-9]*", body.get("head", ""))))
+        or (method == "PATCH" and bool(re.fullmatch(r"pulls/[1-9][0-9]*", path))
+            and set(body) <= {"body", "state"}
+            and body.get("state", "open") in {"open", "closed"})
+        or (method == "POST" and path == "actions/workflows/schema-ci.yml/dispatches")
+    )
+    if not allowed:
+        raise PermissionError(f"Release bot forbids this write operation: {method} {path}. Approval and merging belong to the maintainer.")
+
+
 class GitHub:
     def __init__(self, repository, token):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
@@ -36,6 +62,11 @@ class GitHub:
     def call(self, method, path, body=None):
         if not path.startswith("repos/") or ".." in path.split("/"):
             raise ValueError("Unexpected API path")
+        if method != "GET":
+            prefix = f"repos/{self.repository}/"
+            if not path.startswith(prefix):
+                raise PermissionError("Release bot cannot write to another repository")
+            validate_write(method, path[len(prefix):], body)
         request = Request(
             "https://api.github.com/" + path,
             data=json.dumps(body).encode() if body is not None else None,

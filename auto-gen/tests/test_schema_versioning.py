@@ -243,6 +243,35 @@ class ReleasePlanTests(unittest.TestCase):
 
 
 class BotTests(unittest.TestCase):
+    def test_api_client_blocks_reviews_merging_and_other_writes_before_network(self):
+        api = bot.GitHub("scischema/scischema", "test-token")
+        blocked = (
+            ("POST", "repos/scischema/scischema/pulls/8/reviews", {"event": "APPROVE"}),
+            ("POST", "repos/scischema/scischema/pulls/8/reviews/1/events", {"event": "APPROVE"}),
+            ("PUT", "repos/scischema/scischema/pulls/8/merge", {}),
+            ("PATCH", "repos/scischema/scischema/pulls/8", {"auto_merge": True}),
+            ("POST", "repos/scischema/scischema/git/refs", {"ref": "refs/heads/main", "sha": "a" * 40}),
+            ("PATCH", "repos/scischema/scischema/git/refs/heads/main", {"sha": "a" * 40, "force": False}),
+            ("POST", "repos/other/repo/pulls", {"head": bot.BRANCH_PREFIX + "7"}),
+        )
+        with patch.object(bot, "urlopen") as network:
+            for method, path, body in blocked:
+                with self.subTest(path=path), self.assertRaises(PermissionError):
+                    api.call(method, path, body)
+            network.assert_not_called()
+
+    def test_api_guard_allows_preparation_operations(self):
+        for method, path, body in (
+            ("POST", "git/trees", {}), ("POST", "git/commits", {}),
+            ("POST", "git/refs", {"ref": "refs/heads/" + bot.BRANCH_PREFIX + "7"}),
+            ("PATCH", "git/refs/heads/codex%2Fschema-release%2Fpr-7", {"force": False}),
+            ("POST", "pulls", {"head": bot.BRANCH_PREFIX + "7", "base": "main", "title": "Release", "body": "Details"}),
+            ("PATCH", "pulls/8", {"body": "Details", "state": "open"}),
+            ("POST", "actions/workflows/schema-ci.yml/dispatches", {"ref": bot.BRANCH_PREFIX + "7"}),
+        ):
+            with self.subTest(path=path):
+                bot.validate_write(method, path, body)
+
     def test_three_way_metadata_merge_preserves_other_contributions(self):
         row = dict(zip(release.generator.METADATA_COLUMNS,
                        ("pcr.json", "PCR", "biology", "Biology", "pcr", "", "old", "1.0.0")))

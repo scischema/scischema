@@ -117,6 +117,11 @@ Review decisions appear in the prepared PR body and links appear in the workflow
 summary. Closing an input PR closes its unmerged prepared PR. Merging a prepared
 PR closes its input PR if no newer input commits have appeared. The bot never
 approves, merges, enables auto-merge, or bypasses the maintainer rule.
+Its API client also rejects review/approval, merge, auto-merge, and unlisted write
+operations before making a network request. This is an application guard, not a
+separate GitHub credential permission: GitHub bundles PR creation and approval
+under the same write capability. Required Code Owner review remains the independent
+GitHub enforcement that only the maintainer's approval satisfies the merge rule.
 
 For a retry, run **Prepare schema release PR** in Actions with the input PR number,
 or leave the input empty to refresh all open contributions. If an API/network
