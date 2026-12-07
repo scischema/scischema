@@ -40,7 +40,7 @@ schemas/
 
 SciSchema is a community-driven collection of machine-readable scientific process schemas. Contributions from researchers and domain experts are welcome.
 
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for detailed instructions on adding new schemas and submitting pull requests.
+Follow the [short contribution guide](CONTRIBUTING.md): edit a schema and its metadata, then open a pull request. Automation prepares the release; a human maintainer reviews and merges it.
 
 ## ⚖️ License
 
