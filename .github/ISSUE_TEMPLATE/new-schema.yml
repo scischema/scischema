@@ -1,0 +1,33 @@
+name: Propose a new schema
+description: Suggest a scientific process that SciSchema should describe.
+title: "[Schema proposal] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe your idea below. No JSON or pull request is needed to propose a schema.
+        A maintainer will review it; submitting this form does not create a PR or start the release bot.
+  - type: input
+    id: process-name
+    attributes:
+      label: Process name
+      placeholder: Name of the scientific process
+    validations:
+      required: true
+  - type: input
+    id: domain
+    attributes:
+      label: Scientific domain (optional)
+      placeholder: For example, biology, materials science, or imaging
+  - type: textarea
+    id: scope
+    attributes:
+      label: What should the schema describe?
+      description: Briefly describe the process and suggest the key information to capture.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: References or examples (optional)
+      description: Links to papers, protocols, example data, or an ORKG template are helpful.

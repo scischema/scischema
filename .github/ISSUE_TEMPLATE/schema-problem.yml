@@ -1,0 +1,33 @@
+name: Report a schema problem
+description: Report an error, missing field, or unclear scientific meaning in an existing schema.
+title: "[Schema problem] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what needs attention. You do not need to know the fix to report a problem.
+        A maintainer will review it; submitting this form does not create a PR or start the release bot.
+  - type: input
+    id: schema
+    attributes:
+      label: Affected schema
+      description: Give its name, URL, or filename. Include the version if known.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: Explain what is wrong or unclear. Include an example if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: Suggested correction (optional)
+      description: What should change, and why? It is fine to leave this blank if unsure.
+  - type: textarea
+    id: references
+    attributes:
+      label: References or examples (optional)
+      description: Add supporting papers, data, links, or screenshots if available.
