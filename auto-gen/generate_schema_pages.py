@@ -240,7 +240,247 @@ def generate_html(
         Current version: {escape(version)}
       </p>
 
-      <p class="schema…2149 tokens truncated…
+      <p class="schema-description">
+        {escape(description)}
+      </p>
+    </section>
+
+    <section class="schema-section">
+      <h2>Properties from {escape(process_name)}</h2>
+
+      <p class="schema-description">
+        The table below lists the top-level properties of this master schema.
+        Each property may contain more detailed nested fields in the JSON Schema representation.
+      </p>
+
+      <table class="schema-table">
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>Expected Type</th>
+            <th>Description</th>
+            <th>Required</th>
+          </tr>
+        </thead>
+        <tbody>
+{rows}
+        </tbody>
+      </table>
+
+      <div class="schema-download">
+        <h2>Machine-readable schema representations</h2>
+
+        <p>
+          This schema is available in two machine-readable representations:
+          as an ORKG template, which can be exported as SHACL, and as a JSON Schema
+          document for download and reuse.
+        </p>
+
+        <ul>
+{orkg_html(orkg_url)}
+{schema_download_html(domain_slug, slug, version, versions)}
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+    <span>•</span>
+    <span>SciSchema</span>
+    <span>•</span>
+    <span>V0.1.0</span>
+    <span>|</span>
+    <span>2026-06-04</span>
+  </footer>
+</body>
+</html>
+"""
+
+
+def generate_schema_index(metadata: list[dict]) -> str:
+    domains: dict[str, dict] = {}
+
+    for item in metadata:
+        process_name = item["process_name"].strip()
+        domain_slug = item["domain_slug"].strip()
+        domain_name = item["domain_name"].strip()
+        slug = item["slug"].strip() or slugify(process_name)
+
+        if not process_name or not domain_slug or not domain_name:
+            continue
+
+        if domain_slug not in domains:
+            domains[domain_slug] = {"name": domain_name, "schemas": []}
+
+        schema_url = f"/schemas/{domain_slug}/{slug}/"
+
+        if not any(schema["url"] == schema_url for schema in domains[domain_slug]["schemas"]):
+            domains[domain_slug]["schemas"].append({
+                "name": process_name,
+                "url": schema_url
+            })
+
+    domain_sections = []
+
+    for domain_slug, domain in domains.items():
+        items = "\n".join(
+            f'      <li><a href="{escape(schema["url"])}">{escape(schema["name"])}</a></li>'
+            for schema in domain["schemas"]
+        )
+
+        domain_sections.append(f"""    <h2 id="{escape(domain_slug)}">{escape(domain["name"])}</h2>
+    <ul>
+{items}
+    </ul>""")
+
+    sections_html = "\n\n".join(domain_sections)
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SciSchema — Scientific Process Schemas</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="logo" href="/">
+      <img src="/assets/logo.png" alt="SciSchema Logo">
+      <span>SciSchema</span>
+    </a>
+    <nav>
+      <a href="/docs/">Docs</a>
+      <a href="/schemas/">Schemas</a>
+      <a href="/about/">About</a>
+      <a href="https://github.com/scischema">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Schemas</h1>
+
+    <h2>Organization of SciSchemas</h2>
+
+    <p>
+      SciSchema schemas describe scientific process types, each associated with a set
+      of structured properties. The schemas are organized by scientific domain.
+    </p>
+
+    <p>
+      Browse the current schema collection below.
+    </p>
+
+{sections_html}
+  </main>
+
+  <footer>
+    <a rel="license" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+    <span>•</span>
+    <span>SciSchema</span>
+    <span>•</span>
+    <span>V0.1.0</span>
+    <span>|</span>
+    <span>2026-06-04</span>
+  </footer>
+</body>
+</html>
+"""
+
+
+def safe_path(root: Path, *parts: str) -> Path:
+    """Reject symlinks and paths that could redirect generated files."""
+    path = root.joinpath(*parts)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"Path escapes {root}: {path}")
+    for parent in (path, *path.parents):
+        if parent.is_symlink():
+            raise ValueError(f"Symlinks are not supported: {path}")
+        if parent == root:
+            break
+    return path
+
+
+def unique_json_object(pairs: list[tuple]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
+def finite_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"JSON number exceeds the supported finite range: {value}")
+    try:
+        # Compare decimal values of the input token and the token that Python's
+        # JSON encoder will emit. Binary representation alone is not the test:
+        # ordinary values such as 0.1 round-trip correctly, but a precise large
+        # constant or a tiny nonzero bound must not be silently rounded away.
+        exact = Decimal(value)
+        serialized = Decimal(repr(number))
+    except InvalidOperation as error:
+        raise ValueError(f"Unsupported JSON number: {value}") from error
+    if exact != serialized:
+        raise ValueError(f"JSON number cannot round-trip without precision loss: {value}")
+    return number
+
+
+def validate_inputs() -> tuple[list[dict], list[dict]]:
+    """Preflight the whole catalog before generating any files."""
+    metadata = load_metadata()
+    schemas = []
+    filenames = set()
+    destinations = set()
+    domains = {}
+
+    for item in metadata:
+        filename = item["filename"]
+        try:
+            if not filename.endswith(".json") or not SLUG_RE.fullmatch(filename[:-5]):
+                raise ValueError("filename must be a lowercase hyphenated name ending in .json")
+            for key in ("domain_slug", "slug"):
+                if not SLUG_RE.fullmatch(item[key]):
+                    raise ValueError(f"{key} must contain lowercase letters, digits and single hyphens")
+            destination = (item["domain_slug"], item["slug"])
+            if filename in filenames or destination in destinations:
+                raise ValueError("Duplicate filename or domain/slug destination in metadata")
+            filenames.add(filename)
+            destinations.add(destination)
+            domain_name = domains.setdefault(item["domain_slug"], item["domain_name"])
+            if domain_name != item["domain_name"]:
+                raise ValueError("domain_name must be consistent for a domain_slug")
+            if item["orkg_url"]:
+                url = urlsplit(item["orkg_url"])
+                if (url.scheme != "https" or url.hostname != "orkg.org"
+                        or url.username or url.password or url.port
+                        or any(char.isspace() for char in item["orkg_url"])):
+                    raise ValueError("orkg_url must be an HTTPS URL on orkg.org, or empty")
+
+            version = validate_version(item["version"])
+            source_json = safe_path(SOURCE_DIR, filename)
+            schema = json.loads(
+                source_json.read_text(encoding="utf-8"),
+                object_pairs_hook=unique_json_object,
+                parse_constant=reject_json_constant,
+                parse_float=finite_json_float,
+            )
+            if not isinstance(schema, dict) or schema.get("$schema") != SCHEMA_DRAFT:
+                raise ValueError(f"Schema must be an object declaring $schema: {SCHEMA_DRAFT}")
+            Draft202012Validator.check_schema(schema)
+            if schema.get("type") != "object" or not schema.get("properties"):
+                raise ValueError("Process schemas must have type object and nonempty top-level properties")
+            for key in ("title", "description"):
+                if not isinstance(schema.get(key), str) or not schema[key].strip():
                     raise ValueError(f"Schema {key} must be a nonempty string")
             if schema.get("version") != version:
                 raise ValueError(f"Version mismatch: CSV={version!r}, JSON={schema.get('version')!r}")
